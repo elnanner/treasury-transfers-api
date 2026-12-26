@@ -7,6 +7,8 @@ public sealed class TreasuryDbContext(DbContextOptions<TreasuryDbContext> option
 {
     public DbSet<Account> Accounts => Set<Account>();
 
+    public DbSet<LedgerTransaction> LedgerTransactions => Set<LedgerTransaction>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder) =>
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(TreasuryDbContext).Assembly);
 }

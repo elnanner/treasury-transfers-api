@@ -16,5 +16,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Treasury.Api\Treasury.Api.csproj" />
+    <!-- Solo para interceptar el SQL que genera el DbContext. -->
+    <ProjectReference Include="..\..\src\Treasury.Infrastructure\Treasury.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

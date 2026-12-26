@@ -60,5 +60,8 @@ public sealed class UnhandledExceptionTests(PostgresFixture postgres)
     {
         public Task<Account?> FindReadOnlyAsync(string id, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Host=db;Password=must-not-leak");
+
+        public Task<Account?> FindForUpdateAsync(string id, CancellationToken cancellationToken) =>
+            FindReadOnlyAsync(id, cancellationToken);
     }
 }

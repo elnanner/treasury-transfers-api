@@ -2,15 +2,15 @@
 
 Principios no negociables. Si una decisión de diseño los contradice, gana la constitución (o se escribe un ADR que la enmiende).
 
-1. **Dinero = `decimal` + moneda, nunca `double`/`float`.** Con `double`, `0.1 + 0.2 != 0.3`; en tesorería eso es un descuadre contable. En la base: `numeric`.
+1. **Dinero = `decimal` + moneda, nunca `double`/`float`.** Con `double`, `0.1 + 0.2 != 0.3`; en tesorería eso es un descuadre contable. En la base: `numeric` (ADR-007).
 2. **La escala la manda la moneda.** USD/ARS = 2 decimales, CLP = 0. Un monto con más decimales se rechaza (`INVALID_AMOUNT`), no se redondea en silencio. Lo guardado es lo aplicado: el `fx` admite hasta 6 decimales y se rechaza si trae más.
 3. **El redondeo se trunca y es una política explícita.** El monto acreditado tras un fx se trunca hacia cero; si da 0 es `AMOUNT_TOO_SMALL`. Nunca acreditamos más que el valor exacto.
-4. **Errores de negocio con `Result<T>`, no excepciones.** "Saldo insuficiente" es un resultado esperado, no una falla. Las excepciones quedan para bugs e infraestructura.
+4. **Errores de negocio con `Result<T>`, no excepciones.** "Saldo insuficiente" es un resultado esperado, no una falla. Las excepciones quedan para bugs e infraestructura (ADR-008).
 5. **Idempotencia obligatoria.** `operationId` + huella (sha256) del payload. Mismo id y misma huella = replay; mismo id y otra huella = 409. Una operación rechazada no consume la clave. El árbitro final es un índice único en la base.
-6. **Atomicidad.** Débito, crédito, asientos del ledger y mensaje de outbox se confirman juntos o no se confirma nada: la transacción la maneja un behavior del pipeline, no cada handler.
+6. **Atomicidad.** Débito, crédito, asientos del ledger y mensaje de outbox se confirman juntos o no se confirma nada: la transacción la maneja un behavior del pipeline, no cada handler (ADR-009).
 7. **Sin deadlocks.** Las cuentas se bloquean (`SELECT … FOR UPDATE`) siempre en orden determinístico por id.
-8. **El ledger es inmutable y de partida doble.** Nunca se edita ni se borra una transacción; se corrige con una contraoperación. Los asientos de cada transacción suman cero **por moneda**; las cuentas puente de cambio no son operables.
-9. **Reglas de negocio en el dominio, una sola vez.** `Account`, `Money` y `FundsTransfer` deciden; el handler solo coordina y la aplicación no repite reglas.
+8. **El ledger es inmutable y de partida doble.** Nunca se edita ni se borra una transacción; se corrige con una contraoperación. Los asientos de cada transacción suman cero **por moneda**; las cuentas puente de cambio no son operables (ADR-011, ADR-012).
+9. **Reglas de negocio en el dominio, una sola vez.** `Account`, `Money` y `FundsTransfer` deciden; el handler solo coordina y la aplicación no repite reglas (ADR-013).
 10. **Capas con dependencias hacia adentro y un solo composition root.** Domain no conoce a nadie; Application depende de Domain; Infrastructure implementa los puertos; **Infrastructure.Bootstrap** es el único que referencia Infrastructure y arma el DI; la API no puede usar tipos de Infrastructure (lo fuerza un test) (ADR-002, ADR-006).
 11. **TDD y tests sin magia.** Primero el test que falla, después el código. xunit + `Assert` nativo, fakes escritos a mano (sin Moq ni FluentAssertions). Lo crítico (concurrencia, idempotencia, estado final de la plata) se prueba contra PostgreSQL real.
 12. **Contrato de errores único:** `{ "code": "...", "message": "...", "traceId": "..." }` con código HTTP estable. Todo se traduce en un solo lugar.

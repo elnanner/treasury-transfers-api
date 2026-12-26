@@ -8,4 +8,8 @@ public sealed class AccountRepository(TreasuryDbContext dbContext) : IAccountRep
 {
     public Task<Account?> FindReadOnlyAsync(string id, CancellationToken cancellationToken) =>
         dbContext.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+
+    // Con seguimiento: SaveChanges actualiza solo las columnas que cambiaron, sin llamar a Update().
+    public Task<Account?> FindForUpdateAsync(string id, CancellationToken cancellationToken) =>
+        dbContext.Accounts.SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
 }

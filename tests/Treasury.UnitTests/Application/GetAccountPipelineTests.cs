@@ -23,6 +23,7 @@ public sealed class GetAccountPipelineTests : IDisposable
         services.AddTreasury(new ConfigurationBuilder().Build());
         services.AddScoped<IAccountRepository>(_ =>
             new FakeAccountRepository(new Account("ACC-USD-1", Money.Of(10000m, Currency.USD))));
+        services.AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork([]));
         _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 

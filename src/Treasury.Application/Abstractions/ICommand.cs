@@ -1,3 +1,5 @@
+using Treasury.Domain;
+
 namespace Treasury.Application.Abstractions;
 
 /// <summary>
@@ -7,4 +9,7 @@ namespace Treasury.Application.Abstractions;
 public interface ICommand
 {
     Guid OperationId { get; }
+
+    /// <summary>Revisa la forma del pedido, sin consultar la base. La llama <c>ValidationBehavior</c> antes de abrir la transacción.</summary>
+    Result Validate();
 }

@@ -33,5 +33,15 @@ public readonly record struct Money
         return new Money(rounded + new decimal(0, 0, 0, false, currency.Decimals), currency);
     }
 
+    public Money Add(Money other) => new(Amount + SameCurrency(other).Amount, Currency);
+
+    public Money Subtract(Money other) => new(Amount - SameCurrency(other).Amount, Currency);
+
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Amount} {Currency}");
+
+    // Sumar USD con ARS es un bug de quien llama, no un rechazo de negocio: ese lo decide Account antes de operar.
+    private Money SameCurrency(Money other) =>
+        other.Currency == Currency
+            ? other
+            : throw new InvalidOperationException($"Cannot operate {Currency} with {other.Currency}.");
 }

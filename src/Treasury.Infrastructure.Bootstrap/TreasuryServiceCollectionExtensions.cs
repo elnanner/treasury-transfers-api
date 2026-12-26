@@ -42,9 +42,12 @@ public static class TreasuryServiceCollectionExtensions
                 .ConfigureWarnings(warnings => warnings.Log(
                     (RelationalEventId.ConnectionError, LogLevel.Debug),
                     (RelationalEventId.CommandError, LogLevel.Debug),
+                    (RelationalEventId.TransactionError, LogLevel.Debug),
                     (CoreEventId.QueryIterationFailed, LogLevel.Debug),
                     (CoreEventId.SaveChangesFailed, LogLevel.Debug))));
         services.AddScoped<IAccountRepository, AccountRepository>();
+        services.AddScoped<ILedgerRepository, LedgerRepository>();
+        services.AddScoped<IUnitOfWork, UnitOfWork>();
 
         services.AddSingleton<DatabaseAvailability>();
         services.AddHealthChecks()
@@ -60,6 +63,12 @@ public static class TreasuryServiceCollectionExtensions
             options.RegisterNotifications = false;
             options.RegisterPipelines = true;
             // El primero es el más externo. Un behavior que no esté en esta lista no tiene orden garantizado.
-            options.PipelineOrder = [typeof(LoggingBehavior<,>)];
+            options.PipelineOrder =
+            [
+                typeof(LoggingBehavior<,>),
+                typeof(ValidationBehavior<,>),
+                typeof(DuplicateOperationRetryBehavior<,>),
+                typeof(TransactionBehavior<,>),
+            ];
         });
 }

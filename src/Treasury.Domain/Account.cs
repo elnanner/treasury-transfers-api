@@ -30,4 +30,41 @@ public sealed class Account
 
     /// <summary>Cantidad de cambios que tuvo la cuenta.</summary>
     public long Version { get; private set; }
+
+    /// <summary>Única definición de cuándo se puede debitar. La usan <see cref="Debit"/> y <see cref="FundsTransfer"/>.</summary>
+    public Result CanDebit(Money amount) => OperatesIn(amount.Currency);
+
+    /// <summary>Única definición de cuándo se puede acreditar. La usan <see cref="Credit"/> y <see cref="FundsTransfer"/>.</summary>
+    public Result CanCredit(Money amount) => OperatesIn(amount.Currency);
+
+    public Result Debit(Money amount)
+    {
+        var allowed = CanDebit(amount);
+        if (allowed.IsSuccess)
+        {
+            ChangeBalance(Balance.Subtract(amount));
+        }
+
+        return allowed;
+    }
+
+    public Result Credit(Money amount)
+    {
+        var allowed = CanCredit(amount);
+        if (allowed.IsSuccess)
+        {
+            ChangeBalance(Balance.Add(amount));
+        }
+
+        return allowed;
+    }
+
+    private Result OperatesIn(Currency currency) =>
+        currency == Currency ? Result.Success : Errors.CurrencyMismatch(Id, Currency, currency);
+
+    private void ChangeBalance(Money balance)
+    {
+        BalanceAmount = balance.Amount;
+        Version++;
+    }
 }

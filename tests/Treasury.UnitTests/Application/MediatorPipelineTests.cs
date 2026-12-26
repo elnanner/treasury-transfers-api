@@ -2,37 +2,31 @@ using DispatchR;
 using DispatchR.Abstractions.Send;
 using DispatchR.Extensions;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Treasury.Application.Abstractions;
-using Treasury.Application.Behaviors;
 using Treasury.Domain;
-using Treasury.UnitTests.Fakes;
 
 namespace Treasury.UnitTests.Application;
 
 /// <summary>
 /// Fija lo que esperamos de DispatchR con behaviors de prueba: corren, en el orden pedido y sin esconder excepciones.
+/// Los behaviors reales se prueban en <see cref="TransferPipelineTests"/>, con el registro de producción.
 /// </summary>
 public sealed class MediatorPipelineTests : IDisposable
 {
     private static readonly Guid OperationId = Guid.Parse("7b9f2a52-3f0e-4c3a-9d5e-0a5f4f3c2b11");
 
-    private readonly RecordingLoggerProvider _logs = new();
     private readonly ServiceProvider _provider;
 
     public MediatorPipelineTests()
     {
         var services = new ServiceCollection();
-        services.AddLogging(logging => logging.AddProvider(_logs));
-        services.AddSingleton(TimeProvider.System);
         services.AddScoped<List<string>>();
         services.AddDispatchR(options =>
         {
-            options.Assemblies.Add(typeof(LoggingBehavior<,>).Assembly);
             options.Assemblies.Add(typeof(MediatorPipelineTests).Assembly);
             options.RegisterPipelines = true;
             options.RegisterNotifications = false;
-            options.PipelineOrder = [typeof(LoggingBehavior<,>), typeof(OuterBehavior<,>), typeof(InnerBehavior<,>)];
+            options.PipelineOrder = [typeof(OuterBehavior<,>), typeof(InnerBehavior<,>)];
             options.IncludeHandlers = [typeof(ProbeCommandHandler), typeof(ProbeQueryHandler)];
         });
         _provider = services.BuildServiceProvider(validateScopes: true);
@@ -70,42 +64,28 @@ public sealed class MediatorPipelineTests : IDisposable
         await Assert.ThrowsAsync<ProbeException>(() => Send(scope, new ProbeCommand(OperationId, Fail: true)).AsTask());
     }
 
-    [Fact]
-    public async Task Command_logs_carry_the_operation_id_as_scope()
-    {
-        using var scope = _provider.CreateScope();
-
-        await Send(scope, new ProbeCommand(OperationId, Fail: false));
-
-        var fromHandler = Assert.Single(_logs.Entries, e => e.EventId.Id == ProbeCommandHandler.EventId);
-        Assert.Equal(OperationId, fromHandler.Scope["OperationId"]);
-    }
-
     private static ValueTask<Result<string>> Send(IServiceScope scope, ProbeCommand command) =>
         scope.ServiceProvider.GetRequiredService<IMediator>().Send(command, CancellationToken.None);
 }
 
 public sealed class ProbeException : Exception;
 
-public sealed record ProbeCommand(Guid OperationId, bool Fail) : IRequest<ProbeCommand, ValueTask<Result<string>>>, ICommand;
+public sealed record ProbeCommand(Guid OperationId, bool Fail) : IRequest<ProbeCommand, ValueTask<Result<string>>>, ICommand
+{
+    public Result Validate() => Result.Success;
+}
 
 public sealed record ProbeQuery : IRequest<ProbeQuery, ValueTask<Result<string>>>;
 
-public sealed partial class ProbeCommandHandler(List<string> steps, ILogger<ProbeCommandHandler> logger)
+public sealed class ProbeCommandHandler(List<string> steps)
     : IRequestHandler<ProbeCommand, ValueTask<Result<string>>>
 {
-    public const int EventId = 9001;
-
     public async ValueTask<Result<string>> Handle(ProbeCommand request, CancellationToken cancellationToken)
     {
         await Task.Yield();
         steps.Add("handler");
-        LogHandled();
         return request.Fail ? throw new ProbeException() : "ok";
     }
-
-    [LoggerMessage(EventId, LogLevel.Information, "Probe handled")]
-    private partial void LogHandled();
 }
 
 public sealed class ProbeQueryHandler(List<string> steps) : IRequestHandler<ProbeQuery, ValueTask<Result<string>>>

@@ -3,12 +3,14 @@ using DispatchR.Abstractions.Send;
 using Microsoft.Extensions.Logging;
 using Treasury.Application.Abstractions;
 using Treasury.Application.Diagnostics;
+using Treasury.Application.Transfers;
 using Treasury.Domain;
 
 namespace Treasury.Application.Behaviors;
 
 /// <summary>
-/// Deja un span y un log por caso de uso, para que ningún handler lo repita. Un rechazo de negocio es Information.
+/// Deja un span y el log del resultado de cada caso de uso, para que ningún handler lo repita. Una transferencia tiene
+/// sus propios eventos y además registra el inicio. Un rechazo de negocio es Information.
 /// Una excepción solo marca el span como fallido y sigue su camino: la registra GlobalExceptionHandler, en la API.
 /// </summary>
 /// <remarks>
@@ -21,7 +23,7 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
     where TRequest : class, IRequest<TRequest, ValueTask<TResponse>>
     where TResponse : IResult
 {
-    private readonly ILogger _logger = loggerFactory.CreateLogger("Treasury.Application.Requests");
+    private readonly ILogger _logger = loggerFactory.CreateLogger(RequestLog.Category);
 
     public required IRequestHandler<TRequest, ValueTask<TResponse>> NextPipeline { get; set; }
 
@@ -37,6 +39,12 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
             ? null
             : _logger.BeginScope(new Dictionary<string, object?> { ["OperationId"] = operationId });
 
+        var transfer = request as CreateTransferCommand;
+        if (transfer is not null)
+        {
+            _logger.TransferStarted(transfer.SourceAccountId, transfer.TargetAccountId, transfer.Currency);
+        }
+
         var startedAt = timeProvider.GetTimestamp();
         try
         {
@@ -44,7 +52,20 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
 
             var outcome = response.IsSuccess ? "Completed" : response.Error.Code;
             activity?.SetTag(Telemetry.OutcomeTag, outcome);
-            _logger.RequestHandled(requestName, outcome, timeProvider.GetElapsedTime(startedAt).TotalMilliseconds);
+
+            var elapsedMs = timeProvider.GetElapsedTime(startedAt).TotalMilliseconds;
+            if (transfer is null)
+            {
+                _logger.RequestHandled(requestName, outcome, elapsedMs);
+            }
+            else if (response.IsSuccess)
+            {
+                _logger.TransferCompleted(elapsedMs);
+            }
+            else
+            {
+                _logger.TransferRejected(outcome, elapsedMs);
+            }
 
             return response;
         }

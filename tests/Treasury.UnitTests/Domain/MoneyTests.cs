@@ -32,6 +32,18 @@ public class MoneyTests
     }
 
     [Fact]
+    public void Add_and_Subtract_work_and_reject_mixed_currencies()
+    {
+        var a = Money.Of(0.10m, Currency.USD);
+        var b = Money.Of(0.20m, Currency.USD);
+
+        Assert.Equal(Money.Of(0.30m, Currency.USD), a.Add(b));
+        Assert.Equal(Money.Of(0.10m, Currency.USD), b.Subtract(a));
+        Assert.Throws<InvalidOperationException>(() => a.Add(Money.Of(1m, Currency.ARS)));
+        Assert.Throws<InvalidOperationException>(() => a.Subtract(Money.Of(1m, Currency.ARS)));
+    }
+
+    [Fact]
     public void Currency_TryParse_accepts_only_exact_uppercase_known_codes()
     {
         Assert.True(Currency.TryParse("USD", out var usd));

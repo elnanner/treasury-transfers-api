@@ -12,3 +12,10 @@ El índice crece con cada decisión: cada ADR se agrega a esta tabla en el mismo
 | [ADR-004](ADR-004-mediador-dispatchr.md) | Mediador DispatchR con behaviors |
 | [ADR-005](ADR-005-observabilidad.md) | Observabilidad con ILogger y OpenTelemetry |
 | [ADR-006](ADR-006-tests-de-arquitectura.md) | Tests de arquitectura |
+| [ADR-007](ADR-007-dinero-decimal-y-numeric.md) | Dinero en `decimal` y `numeric` |
+| [ADR-008](ADR-008-result-en-vez-de-excepciones.md) | `Result<T>` para los errores de negocio |
+| [ADR-009](ADR-009-pipeline-transaccional.md) | La transacción vive en el pipeline |
+| [ADR-010](ADR-010-controllers.md) | Controllers en vez de Minimal APIs |
+| [ADR-011](ADR-011-ledger-inmutable.md) | Ledger inmutable |
+| [ADR-012](ADR-012-partida-doble-y-cuentas-puente.md) | Ledger de partida doble y cuentas puente |
+| [ADR-013](ADR-013-reglas-en-el-dominio-y-orden-de-validacion.md) | Reglas en el dominio y orden de validación |

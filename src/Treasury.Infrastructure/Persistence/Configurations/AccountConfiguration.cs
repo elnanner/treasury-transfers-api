@@ -15,14 +15,11 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
         builder.HasKey(a => a.Id);
         builder.Property(a => a.Id).HasColumnName("id").HasMaxLength(64);
 
-        builder.Property(a => a.Currency)
-            .HasColumnName("currency")
-            .HasMaxLength(3)
-            .HasConversion(currency => currency.Code, code => Currency.FromCode(code));
+        builder.Property(a => a.Currency).IsCurrencyCode("currency");
 
         // Se mapea el monto y no Balance, que es calculado: arma el Money con la escala de su moneda.
         builder.Ignore(a => a.Balance);
-        builder.Property<decimal>(BalanceAmount).HasColumnName("balance").HasColumnType("numeric(19,4)");
+        builder.Property<decimal>(BalanceAmount).IsMoneyAmount("balance");
 
         builder.Property(a => a.Version).HasColumnName("version");
 

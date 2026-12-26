@@ -8,9 +8,9 @@ Cuando alguien pregunta qué pasó con una operación, hay que poder seguirla de
 - **Trazas y métricas:** OpenTelemetry para ASP.NET Core, `HttpClient` y Npgsql, más un span por caso de uso.
 - **Exportación:** OTLP, configurada solo con las variables estándar `OTEL_*`. Sin `OTEL_EXPORTER_OTLP_ENDPOINT` no se exporta nada y la aplicación funciona igual.
 - **Correlación:** `TraceId` en todos los logs, y el `operationId` de los comandos como scope del log y tag del span.
-- **Se registra:** caso de uso, resultado y duración. **No se registra:** montos, cuerpos, credenciales ni headers de autorización.
+- **Se registra:** caso de uso, resultado y duración. De una transferencia, además, el inicio, las cuentas y la moneda. **No se registra:** montos, cuerpos, credenciales ni headers de autorización.
 - **Un rechazo de negocio es Information.** Error queda para lo que alguien tiene que arreglar.
-- **Cada falla se registra una vez,** donde se atiende: `GlobalExceptionHandler` en un pedido (1007) y `TreasuryInitializer` al arrancar (1008). EF Core también registra las suyas antes de lanzar la excepción; esos eventos pasan a Debug. Así, crear una base vacía no muestra un Error por la tabla de migraciones que todavía no existe.
+- **Cada falla se registra una vez,** donde se atiende: `GlobalExceptionHandler` en un pedido (1007) y `TreasuryInitializer` al arrancar (1008). EF Core también registra las suyas antes de lanzar la excepción; esos eventos pasan a Debug, incluido el de un `COMMIT` fallido. Así, crear una base vacía no muestra un Error por la tabla de migraciones que todavía no existe.
 - **La respuesta de error incluye el `traceId`,** nunca el detalle. Es igual en Development.
 - `/health` no genera trazas: se llama cada pocos segundos y taparía las útiles.
 - **El healthcheck de Docker usa readiness** (`/health`, que consulta la base) y no `/health/live`: el estado del contenedor dice si la API puede atender pedidos, y Docker Compose no reinicia un contenedor por estar `unhealthy`. Se registra cuando la base deja de responder (1010, Warning) y cuando vuelve (1011), no cada consulta.

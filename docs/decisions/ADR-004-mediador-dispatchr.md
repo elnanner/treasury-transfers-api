@@ -4,7 +4,7 @@
 Toda operación necesita lo mismo alrededor: registro, validación y transacción. Repetirlo en cada handler invita a que un día falte, y una transferencia sin transacción es un descuadre.
 
 ## Decisión
-DispatchR 2.3.1. Cada caso de uso es un comando o consulta con un handler, y lo transversal vive en behaviors. Application referencia solo `DispatchR.Mediator.Abstractions`; el paquete completo está en Bootstrap. Hoy corre `LoggingBehavior`; validación y transacción llegan con la primera transferencia.
+DispatchR 2.3.1. Cada caso de uso es un comando o consulta con un handler, y lo transversal vive en behaviors. Application referencia solo `DispatchR.Mediator.Abstractions`; el paquete completo está en Bootstrap. Los behaviors y su orden están en [ADR-009](ADR-009-pipeline-transaccional.md).
 
 ## Alternativas
 - **MediatR 12.5.0:** es la última versión libre (Apache-2.0), más conocida, pero quedaría fija en una rama sin evolución.
@@ -23,7 +23,7 @@ El código transversal se escribe una vez y en un orden explícito.
 - Todos los casos de uso deben devolver `Result<T>`: `LoggingBehavior` lo exige con `where TResponse : IResult`. Uno que no lo haga impide arrancar. A cambio, lee el resultado sin convertirlo en objeto en cada pedido (0 bytes en vez de 32, medido con un behavior mínimo).
 
 ## Mitigación
-Un test usa el registro real y falla si `LoggingBehavior` no corre. Otros fijan el orden y el paso de excepciones. La superficie usada son cuatro interfaces, y los nombres van uno a uno: `GetAccountQuery` y `GetAccountQueryHandler`.
+Hay tests que usan el registro real y fallan si un behavior no corre o cambia de lugar. La superficie usada son cuatro interfaces, y los nombres van uno a uno: `GetAccountQuery` y `GetAccountQueryHandler`.
 
 ## Cuándo cambiaría
 Si el proyecto se abandonara, se migraría a handlers con decoradores o a otra librería con el mismo modelo.

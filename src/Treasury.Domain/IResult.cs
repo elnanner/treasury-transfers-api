@@ -10,3 +10,13 @@ public interface IResult
 
     Error Error { get; }
 }
+
+/// <summary>
+/// Permite construir un resultado fallido conociendo solo el tipo de la respuesta: así un behavior genérico puede
+/// rechazar un pedido sin reflexión.
+/// </summary>
+public interface IResult<TSelf> : IResult
+    where TSelf : IResult<TSelf>
+{
+    static abstract TSelf Failure(Error error);
+}

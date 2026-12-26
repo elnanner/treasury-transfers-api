@@ -11,3 +11,27 @@ GET {{host}}/accounts/ACC-USD-1
 
 ### Cuenta inexistente: 404 ACCOUNT_NOT_FOUND
 GET {{host}}/accounts/NOPE
+
+### Transferir USD 100.00: 201. Cada envío mueve el dinero otra vez, aunque se repita el operationId.
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 100.00,
+  "currency": "USD"
+}
+
+### La moneda no es la de la cuenta origen: 422 CURRENCY_MISMATCH
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a11",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 100.00,
+  "currency": "ARS"
+}

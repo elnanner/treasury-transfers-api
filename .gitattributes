@@ -1,4 +1,2 @@
-* text=auto
-# Se ejecutan dentro de contenedores Linux: con CRLF fallan al clonar en Windows.
-*.sh text eol=lf
-Dockerfile text eol=lf
+# LF también en Windows: los scripts y el Dockerfile se ejecutan en contenedores Linux y con CRLF fallan.
+* text=auto eol=lf

@@ -1,0 +1,151 @@
+using DispatchR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Treasury.Application.Abstractions;
+using Treasury.Application.Accounts;
+using Treasury.Application.Transfers;
+using Treasury.Domain;
+using Treasury.Infrastructure.Bootstrap;
+using Treasury.UnitTests.Fakes;
+
+namespace Treasury.UnitTests.Application;
+
+/// <summary>
+/// El pipeline de producción (AddTreasury) con la base reemplazada por fakes. DispatchR puede ignorar en silencio un
+/// behavior mal declarado: si alguno dejara de correr o cambiara de lugar, estos tests fallan.
+/// </summary>
+public sealed class TransferPipelineTests : IDisposable
+{
+    private static readonly Guid OperationId = Guid.Parse("a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10");
+
+    private readonly RecordingLoggerProvider _logs = new();
+    private readonly List<string> _steps = [];
+    private readonly FakeAccountRepository _accounts = new(
+        new Account("ACC-USD-1", Money.Of(10000m, Currency.USD)),
+        new Account("ACC-USD-2", Money.Of(500m, Currency.USD)));
+
+    private readonly ServiceProvider _provider;
+    private Action? _onSave;
+
+    public TransferPipelineTests()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging(logging => logging.AddProvider(_logs));
+        services.AddTreasury(new ConfigurationBuilder().Build());
+        services.AddScoped<IAccountRepository>(_ => _accounts);
+        services.AddScoped<ILedgerRepository>(_ => new FakeLedgerRepository(_steps));
+        services.AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork(_steps, () => _onSave?.Invoke()));
+        _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+    }
+
+    public void Dispose() => _provider.Dispose();
+
+    [Fact]
+    public async Task Behaviors_run_in_configured_order_for_commands_and_skip_transaction_for_queries()
+    {
+        Assert.True((await SendAsync()).IsSuccess);
+
+        // La transacción envuelve al handler: se abre antes de que toque el ledger y se confirma después.
+        Assert.Equal(["begin", "ledger", "save", "commit"], _steps);
+        Assert.Equal([1001, 1002], LoggedEvents());
+
+        _steps.Clear();
+        using var scope = _provider.CreateScope();
+        var query = await scope.ServiceProvider.GetRequiredService<IMediator>().Send(new GetAccountQuery("ACC-USD-1"), CancellationToken.None);
+
+        Assert.True(query.IsSuccess);
+        Assert.Empty(_steps);
+        Assert.Equal([1001, 1002, 1000], LoggedEvents());
+    }
+
+    [Theory]
+    [InlineData("", "ACC-USD-2")]
+    [InlineData("ACC-USD-1", "  ")]
+    public async Task Malformed_command_is_rejected_before_touching_the_database(string source, string target)
+    {
+        var result = await SendAsync(source, target);
+
+        Assert.Equal("INVALID_ACCOUNT_ID", result.Error.Code);
+        Assert.Equal(ErrorKind.Validation, result.Error.Kind);
+        Assert.Empty(_steps);
+        Assert.Equal(0, _accounts.Queries);
+        Assert.Equal([1001, 1003], LoggedEvents());
+    }
+
+    [Fact]
+    public async Task Failed_result_is_not_committed()
+    {
+        var result = await SendAsync(currency: "ARS");
+
+        Assert.Equal("CURRENCY_MISMATCH", result.Error.Code);
+        Assert.Equal(["begin", "rollback"], _steps);
+        var rejected = Assert.Single(_logs.Entries, e => e.EventId.Id == 1003);
+        Assert.Equal(LogLevel.Information, rejected.Level);
+        Assert.Contains("CURRENCY_MISMATCH", rejected.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Exception_rolls_back_and_propagates()
+    {
+        _onSave = () => throw new TimeoutException("database is gone");
+
+        await Assert.ThrowsAsync<TimeoutException>(() => SendAsync());
+
+        Assert.Equal(["begin", "ledger", "save", "rollback"], _steps);
+        // El pipeline no la registra: lo hace GlobalExceptionHandler, una sola vez.
+        Assert.Equal([1001], LoggedEvents());
+    }
+
+    [Fact]
+    public async Task Duplicate_operation_is_retried_once_in_a_new_transaction()
+    {
+        var saves = 0;
+        _onSave = () =>
+        {
+            if (++saves == 1)
+            {
+                throw new DuplicateOperationException(OperationId);
+            }
+        };
+
+        Assert.True((await SendAsync()).IsSuccess);
+
+        Assert.Equal(["begin", "ledger", "save", "rollback", "clear", "begin", "ledger", "save", "commit"], _steps);
+        Assert.Equal([1001, 1006, 1002], LoggedEvents());
+    }
+
+    [Fact]
+    public async Task Second_duplicate_in_a_row_is_not_retried_again()
+    {
+        _onSave = () => throw new DuplicateOperationException(OperationId);
+
+        await Assert.ThrowsAsync<DuplicateOperationException>(() => SendAsync());
+
+        Assert.Equal(2, _steps.Count(step => step == "begin"));
+        Assert.DoesNotContain("commit", _steps);
+    }
+
+    [Fact]
+    public async Task Transfer_logs_carry_the_operation_id_and_never_the_amount()
+    {
+        await SendAsync();
+
+        var started = Assert.Single(_logs.Entries, e => e.EventId.Id == 1001);
+        Assert.Contains("ACC-USD-1", started.Message, StringComparison.Ordinal);
+        Assert.Contains("ACC-USD-2", started.Message, StringComparison.Ordinal);
+        Assert.All(
+            _logs.Entries.Where(e => e.EventId.Id is 1001 or 1002),
+            e => Assert.Equal(OperationId, e.Scope["OperationId"]));
+        Assert.DoesNotContain(_logs.Entries, e => e.Message.Contains("4321", StringComparison.Ordinal));
+    }
+
+    private int[] LoggedEvents() => [.. _logs.Entries.Select(e => e.EventId.Id).Where(id => id is >= 1000 and < 1100)];
+
+    private async Task<Result<TransferOutcome>> SendAsync(string source = "ACC-USD-1", string target = "ACC-USD-2", string currency = "USD")
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IMediator>()
+            .Send(new CreateTransferCommand(OperationId, source, target, 4321m, currency), CancellationToken.None);
+    }
+}

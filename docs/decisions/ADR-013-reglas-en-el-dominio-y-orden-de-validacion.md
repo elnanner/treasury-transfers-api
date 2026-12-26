@@ -1,0 +1,36 @@
+# ADR-013: Reglas en el dominio y orden de validación
+
+## Contexto
+Si la regla "la moneda debe coincidir" estuviera en el handler de transferencias, otro caso de uso, como una devolución, podría olvidarla. Repetida en dos lugares, algún día cambiaría en uno solo.
+
+## Decisión
+Cada regla se escribe una vez, en el lugar que tiene los datos para decidirla:
+
+| Orden | Qué se revisa | Dónde | HTTP |
+|---|---|---|---|
+| 1 | La forma del pedido | `CreateTransferCommand.Validate`, sin consultar la base | 400 |
+| 2 | Que existan la cuenta origen y la destino | Handler | 404 |
+| 3 | Las reglas de negocio | `Account` y `FundsTransfer` | 422 |
+
+- `Account.CanDebit` y `CanCredit` definen cuándo una cuenta puede operar. Los usan `Debit` y `Credit`, y también `FundsTransfer`.
+- `FundsTransfer` coordina las dos cuentas: **primero comprueba todo y crea la transacción del ledger, después cambia los saldos**. Un rechazo no deja un débito sin su crédito, ni siquiera en memoria.
+- El handler busca, llama al dominio y agrega el resultado al ledger. No revisa moneda, estado ni saldo.
+
+El orden es parte del contrato: ante varios problemas, el cliente recibe siempre el mismo código. La idempotencia irá entre 1 y 2 ([HU-07](../../specs/HU-07.md)).
+
+## Alternativas
+- **Reglas en el handler:** todo a la vista en un archivo, pero cada caso de uso tiene que repetirlas.
+- **FluentValidation:** cómodo para la forma del pedido, pero es una dependencia para pocas reglas.
+- **Restricciones en la base:** útiles como última defensa, pero tarde para dar un error claro.
+
+## Ganancia
+Las reglas se prueban en milisegundos, sin base ni servidor.
+
+## Costo
+`CanDebit` se evalúa dos veces por transferencia: al comprobar y al debitar. Es una comparación en memoria.
+
+## Mitigación
+Un test usa un destino que rechaza el crédito y comprueba que la cuenta origen no cambió.
+
+## Cuándo cambiaría
+Si las reglas dependieran del cliente o del país, se moverían a políticas configurables, siempre dentro del dominio.

@@ -2,7 +2,7 @@
 
 API de tesorería para mover dinero entre cuentas internas. Está hecha con .NET 10 y PostgreSQL.
 
-**Qué funciona hoy:** levantar la API con su base y consultar el saldo de una cuenta. Las transferencias se agregan en los próximos pasos y este README crece con ellas.
+**Qué funciona hoy:** transferir entre dos cuentas de la misma moneda y consultar saldos. Antes de probar otros casos, mirá [qué falta todavía](#qué-falta-todavía).
 
 ## Requisitos
 
@@ -35,7 +35,7 @@ Cuando responde `Healthy`, la API está funcionando y llega a la base. Si todav�
 
 ## Probar
 
-Consultar una cuenta:
+### Consultar una cuenta
 
 ```bash
 curl http://localhost:8080/accounts/ACC-USD-1
@@ -45,7 +45,7 @@ curl http://localhost:8080/accounts/ACC-USD-1
 {"id":"ACC-USD-1","currency":"USD","balance":10000.00}
 ```
 
-Consultar una cuenta que no existe responde `404`:
+Una cuenta que no existe responde `404`:
 
 ```bash
 curl -i http://localhost:8080/accounts/NOPE
@@ -66,7 +66,79 @@ Cuentas de ejemplo:
 | `ACC-ARS-1` | ARS | 1000000.00 |
 | `ACC-CLP-1` | CLP | 0 |
 
+### Transferir
+
+Pasar USD 100.00 de `ACC-USD-1` a `ACC-USD-2`:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100.00,"currency":"USD"}'
+```
+
+En Windows PowerShell, que maneja las comillas de otra forma:
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8080/transfers -ContentType application/json -Body '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100.00,"currency":"USD"}'
+```
+
+Responde `201`. El `id` y `createdAt` cambian en cada transferencia:
+
+```json
+{"id":"tx-01a2b340-98b6-799d-9254-b8bf69039c49","operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","status":"COMPLETED","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amountDebited":100.00,"amountCredited":100.00,"createdAt":"2026-12-26T16:48:04.790Z"}
+```
+
+Los saldos quedan en `9900.00` y `600.00`:
+
+```bash
+curl http://localhost:8080/accounts/ACC-USD-1
+curl http://localhost:8080/accounts/ACC-USD-2
+```
+
+Si se rechaza, no se mueve dinero:
+
+| Situación | HTTP | `code` |
+|---|---|---|
+| Falta el id de una cuenta | 400 | `INVALID_ACCOUNT_ID` |
+| Una de las cuentas no existe | 404 | `ACCOUNT_NOT_FOUND` |
+| `currency` no es la moneda de las dos cuentas | 422 | `CURRENCY_MISMATCH` |
+
+### Ver el ledger
+
+Cada transferencia guarda dos asientos, un débito y un crédito:
+
+```bash
+docker compose exec db psql -U treasury_app -d treasury -c "SELECT direction, account_id, amount, currency FROM ledger_entries ORDER BY created_at, direction DESC"
+```
+
+```
+ direction | account_id |  amount  | currency
+-----------+------------+----------+----------
+ Debit     | ACC-USD-1  | 100.0000 | USD
+ Credit    | ACC-USD-2  | 100.0000 | USD
+(2 rows)
+```
+
+Los créditos menos los débitos dan cero en cada moneda ([por qué](docs/decisions/ADR-012-partida-doble-y-cuentas-puente.md)).
+
+### Pedidos listos para usar
+
 Los mismos pedidos están en [Treasury.Api.http](src/Treasury.Api/Treasury.Api.http), para ejecutarlos desde Visual Studio. Apunta al puerto 8080 de Docker; el archivo indica qué línea cambiar si la API corre con F5.
+
+### Qué falta todavía
+
+Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno se resuelve en su historia:
+
+| Caso | Qué pasa hoy | Se resuelve en |
+|---|---|---|
+| Cuentas de distinta moneda | `422`. Si se envía `fx`, se ignora | [HU-02](specs/HU-02.md) |
+| Monto cero, negativo o con decimales de más; moneda desconocida | `500`, sin mover dinero | [HU-03](specs/HU-03.md) |
+| Falta `operationId` | Se acepta | [HU-03](specs/HU-03.md) |
+| Misma cuenta como origen y destino | `201`, y el saldo no cambia | [HU-04](specs/HU-04.md) |
+| Transferir más que el saldo | La cuenta queda en negativo | [HU-05](specs/HU-05.md) |
+| Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |
+| Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal | [HU-09](specs/HU-09.md) |
+| JSON mal formado | `400` con otro formato de error | [HU-10](specs/HU-10.md) |
 
 ## Apagar
 
@@ -173,7 +245,7 @@ La API queda en `http://localhost:5080`, igual que con F5. Las contraseñas por 
 
 | Proyecto | Responsabilidad |
 |---|---|
-| [Treasury.Domain](src/Treasury.Domain) | Dinero, cuentas y errores de negocio. No depende de nada. |
+| [Treasury.Domain](src/Treasury.Domain) | Dinero, cuentas, transferencias y ledger, con todas las reglas. No depende de nada. |
 | [Treasury.Application](src/Treasury.Application) | Casos de uso y las interfaces que necesitan. |
 | [Treasury.Infrastructure](src/Treasury.Infrastructure) | PostgreSQL con EF Core. |
 | [Treasury.Infrastructure.Bootstrap](src/Treasury.Infrastructure.Bootstrap) | Conecta todas las piezas al arrancar. |

@@ -22,7 +22,8 @@ services:
     ports:
       - "${API_PORT:-8080}:8080"
     environment:
-      ConnectionStrings__Treasury: "Host=db;Database=treasury;Username=${APP_DB_USER:-treasury_app};Password=${APP_DB_PASSWORD:-local-app-only}"
+      # Sin cifrado GSS (Kerberos): esta base no lo usa, e intentarlo ensucia el log porque la imagen no trae libgssapi_krb5.
+      ConnectionStrings__Treasury: "Host=db;Database=treasury;Username=${APP_DB_USER:-treasury_app};Password=${APP_DB_PASSWORD:-local-app-only};GSS Encryption Mode=Disable"
       # Sin endpoint no se exporta telemetría. Para el visor local: docker-compose.observability.yml.
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
