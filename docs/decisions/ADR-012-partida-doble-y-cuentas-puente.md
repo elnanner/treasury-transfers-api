@@ -20,7 +20,7 @@ Si algo no cierra, lanza `LedgerImbalanceException` y no se guarda nada.
 **Convención:** `Debit` resta del saldo y `Credit` suma, como en un extracto bancario. En la contabilidad de una empresa, una cuenta de activo funciona al revés.
 
 ### Transferencias entre monedas
-Se implementan en [HU-02](../../specs/HU-02.md), pero condicionan el modelo desde ahora: 100 USD contra 100000 ARS no suman cero en ninguna moneda. Se usará una cuenta puente por moneda, y cada transferencia tendrá cuatro asientos:
+100 USD contra 100000 ARS no suman cero en ninguna moneda. Hay una cuenta puente por moneda, y cada conversión tiene cuatro asientos ([HU-02](../../specs/HU-02.md)):
 
 | Cuenta | Dirección | Monto |
 |---|---|---|
@@ -29,7 +29,7 @@ Se implementan en [HU-02](../../specs/HU-02.md), pero condicionan el modelo desd
 | FX-BRIDGE-ARS | Debit | ARS 100000.00 |
 | ACC-ARS-1 | Credit | ARS 100000.00 |
 
-La suma de los asientos de cada puente es la posición de cambio de la tesorería. Las puentes no se podrán usar en la API, y su saldo no se actualizará: si lo hiciera, todas las conversiones esperarían por la misma fila.
+La suma de los asientos de cada puente es la posición de cambio de la tesorería. Las puentes no se pueden usar en la API (responden como una cuenta inexistente), y su saldo no se actualiza: si lo hiciera, todas las conversiones esperarían por la misma fila.
 
 ## Alternativas
 - **Solo la cabecera:** más simple, pero un error se descubre comparando saldos a mano.

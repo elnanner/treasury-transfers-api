@@ -8,10 +8,10 @@ namespace Treasury.Api.Controllers;
 /// Los textos admiten null para que un campo ausente llegue a la validación del comando y responda con nuestro contrato
 /// de error, no con el de ASP.NET Core.
 /// </summary>
-public sealed record TransferRequest(Guid OperationId, string? SourceAccountId, string? TargetAccountId, decimal Amount, string? Currency)
+public sealed record TransferRequest(Guid OperationId, string? SourceAccountId, string? TargetAccountId, decimal Amount, string? Currency, decimal? Fx)
 {
     internal CreateTransferCommand ToCommand() =>
-        new(OperationId, SourceAccountId ?? string.Empty, TargetAccountId ?? string.Empty, Amount, Currency ?? string.Empty);
+        new(OperationId, SourceAccountId ?? string.Empty, TargetAccountId ?? string.Empty, Amount, Currency ?? string.Empty, Fx);
 }
 
 public sealed record TransferResponse(

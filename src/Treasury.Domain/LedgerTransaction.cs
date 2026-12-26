@@ -17,7 +17,13 @@ public sealed class LedgerTransaction
     private Currency TargetCurrency { get; set; }
 
     private LedgerTransaction(
-        Guid operationId, string sourceAccountId, string targetAccountId, Money amountDebited, Money amountCredited, DateTimeOffset createdAt)
+        Guid operationId,
+        string sourceAccountId,
+        string targetAccountId,
+        Money amountDebited,
+        Money amountCredited,
+        decimal? fxRate,
+        DateTimeOffset createdAt)
     {
         // Versión 7: empieza con la fecha, así las filas nuevas van al final del índice.
         Id = Guid.CreateVersion7(createdAt);
@@ -29,6 +35,7 @@ public sealed class LedgerTransaction
         SourceCurrency = amountDebited.Currency;
         CreditedAmount = amountCredited.Amount;
         TargetCurrency = amountCredited.Currency;
+        FxRate = fxRate;
         CreatedAt = createdAt;
     }
 
@@ -55,6 +62,9 @@ public sealed class LedgerTransaction
 
     public Money AmountCredited => Money.Of(CreditedAmount, TargetCurrency);
 
+    /// <summary>Tipo de cambio aplicado (unidades de destino por 1 de origen). Null si las dos cuentas son de la misma moneda.</summary>
+    public decimal? FxRate { get; private set; }
+
     public DateTimeOffset CreatedAt { get; private set; }
 
     public IReadOnlyCollection<LedgerEntry> Entries => _entries;
@@ -67,6 +77,7 @@ public sealed class LedgerTransaction
         string targetAccountId,
         Money amountDebited,
         Money amountCredited,
+        decimal? fxRate,
         DateTimeOffset createdAt,
         IReadOnlyCollection<LedgerEntry> entries)
     {
@@ -85,7 +96,7 @@ public sealed class LedgerTransaction
         RequireEntry(targetAccountId, EntryDirection.Credit, amountCredited);
 
         var transaction = new LedgerTransaction(
-            operationId, sourceAccountId, targetAccountId, amountDebited, amountCredited, createdAt);
+            operationId, sourceAccountId, targetAccountId, amountDebited, amountCredited, fxRate, createdAt);
         transaction._entries.AddRange(entries);
         return transaction;
 

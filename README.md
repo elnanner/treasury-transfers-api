@@ -2,7 +2,7 @@
 
 API de tesorería para mover dinero entre cuentas internas. Está hecha con .NET 10 y PostgreSQL.
 
-**Qué funciona hoy:** transferir entre dos cuentas de la misma moneda y consultar saldos. Antes de probar otros casos, mirá [qué falta todavía](#qué-falta-todavía).
+**Qué funciona hoy:** transferir entre cuentas, de la misma moneda o convirtiendo con un tipo de cambio, y consultar saldos. Antes de probar otros casos, mirá [qué falta todavía](#qué-falta-todavía).
 
 ## Requisitos
 
@@ -66,6 +66,8 @@ Cuentas de ejemplo:
 | `ACC-ARS-1` | ARS | 1000000.00 |
 | `ACC-CLP-1` | CLP | 0 |
 
+La tabla `accounts` tiene además tres cuentas de sistema, `FX-BRIDGE-USD`, `FX-BRIDGE-ARS` y `FX-BRIDGE-CLP`, que respaldan las conversiones. Para la API no existen.
+
 ### Transferir
 
 Pasar USD 100.00 de `ACC-USD-1` a `ACC-USD-2`:
@@ -101,25 +103,101 @@ Si se rechaza, no se mueve dinero:
 |---|---|---|
 | Falta el id de una cuenta | 400 | `INVALID_ACCOUNT_ID` |
 | Una de las cuentas no existe | 404 | `ACCOUNT_NOT_FOUND` |
-| `currency` no es la moneda de las dos cuentas | 422 | `CURRENCY_MISMATCH` |
+| `currency` no es la moneda de la cuenta origen | 422 | `CURRENCY_MISMATCH` |
+
+### Transferir entre monedas
+
+`fx` son unidades de la moneda destino por 1 de la moneda origen. `amount` y `currency` van siempre en la moneda de la cuenta origen. Para pasar USD 100.00 a pesos argentinos a 1000:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a12","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-ARS-1","amount":100.00,"currency":"USD","fx":1000}'
+```
+
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8080/transfers -ContentType application/json -Body '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a12","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-ARS-1","amount":100.00,"currency":"USD","fx":1000}'
+```
+
+Responde `201`. Se debitan USD 100.00 y se acreditan ARS 100000.00:
+
+```json
+{"id":"tx-01a2b3bb-1a4a-76f5-811f-3e4946d6b348","operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a12","status":"COMPLETED","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-ARS-1","amountDebited":100.00,"amountCredited":100000.00,"createdAt":"2026-12-26T19:01:53.354Z"}
+```
+
+El monto convertido se **trunca** a los decimales de la moneda destino, y el peso chileno no tiene. USD 1.00 a 950.7 acredita CLP 950:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a13","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-CLP-1","amount":1.00,"currency":"USD","fx":950.7}'
+```
+
+```json
+{"id":"tx-01a2b3bb-1a96-7aa7-8a5a-8def5b8fea75","operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a13","status":"COMPLETED","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-CLP-1","amountDebited":1.00,"amountCredited":950,"createdAt":"2026-12-26T19:01:53.430Z"}
+```
+
+El `fx` aplicado queda guardado en el ledger. Errores propios de la conversión, que tampoco mueven dinero:
+
+| Situación | HTTP | `code` |
+|---|---|---|
+| Monedas distintas y falta `fx` | 400 | `FX_REQUIRED` |
+| Misma moneda y se envía `fx` | 400 | `FX_NOT_ALLOWED` |
+| `fx` cero, negativo o con más de 6 decimales | 400 | `INVALID_FX` |
+| El origen o el destino es una cuenta puente | 404 | `ACCOUNT_NOT_FOUND` |
+
+Por ejemplo, el mismo pedido a pesos sin `fx`:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a14","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-ARS-1","amount":100.00,"currency":"USD"}'
+```
+
+```json
+{"code":"FX_REQUIRED","message":"fx is required to transfer from USD to ARS.","traceId":"da4a07a19a9a6f247c60fae373882d05"}
+```
 
 ### Ver el ledger
 
-Cada transferencia guarda dos asientos, un débito y un crédito:
+Cada transferencia guarda dos asientos, un débito y un crédito. Una conversión guarda cuatro, contra las cuentas puente:
 
 ```bash
-docker compose exec db psql -U treasury_app -d treasury -c "SELECT direction, account_id, amount, currency FROM ledger_entries ORDER BY created_at, direction DESC"
+docker compose exec db psql -U treasury_app -d treasury -c "SELECT direction, account_id, amount, currency FROM ledger_entries ORDER BY created_at, currency DESC, direction DESC"
 ```
 
 ```
- direction | account_id |  amount  | currency
------------+------------+----------+----------
- Debit     | ACC-USD-1  | 100.0000 | USD
- Credit    | ACC-USD-2  | 100.0000 | USD
-(2 rows)
+ direction |  account_id   |   amount    | currency
+-----------+---------------+-------------+----------
+ Debit     | ACC-USD-1     |    100.0000 | USD
+ Credit    | ACC-USD-2     |    100.0000 | USD
+ Debit     | ACC-USD-1     |    100.0000 | USD
+ Credit    | FX-BRIDGE-USD |    100.0000 | USD
+ Debit     | FX-BRIDGE-ARS | 100000.0000 | ARS
+ Credit    | ACC-ARS-1     | 100000.0000 | ARS
+ Debit     | ACC-USD-1     |      1.0000 | USD
+ Credit    | FX-BRIDGE-USD |      1.0000 | USD
+ Debit     | FX-BRIDGE-CLP |    950.0000 | CLP
+ Credit    | ACC-CLP-1     |    950.0000 | CLP
+(10 rows)
 ```
 
-Los créditos menos los débitos dan cero en cada moneda ([por qué](docs/decisions/ADR-012-partida-doble-y-cuentas-puente.md)).
+Los créditos menos los débitos dan cero en cada moneda ([por qué](docs/decisions/ADR-012-partida-doble-y-cuentas-puente.md)):
+
+```bash
+docker compose exec db psql -U treasury_app -d treasury -c "SELECT currency, SUM(CASE direction WHEN 'Credit' THEN amount ELSE -amount END) FROM ledger_entries GROUP BY currency"
+```
+
+```
+ currency |  sum
+----------+--------
+ CLP      | 0.0000
+ ARS      | 0.0000
+ USD      | 0.0000
+(3 rows)
+```
+
+La suma de los asientos de cada cuenta puente es la posición de cambio: después de estos ejemplos, `FX-BRIDGE-USD` suma +101 (dólares comprados), `FX-BRIDGE-ARS` −100000 y `FX-BRIDGE-CLP` −950 (pesos entregados).
 
 ### Pedidos listos para usar
 
@@ -131,11 +209,11 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 
 | Caso | Qué pasa hoy | Se resuelve en |
 |---|---|---|
-| Cuentas de distinta moneda | `422`. Si se envía `fx`, se ignora | [HU-02](specs/HU-02.md) |
 | Monto cero, negativo o con decimales de más; moneda desconocida | `500`, sin mover dinero | [HU-03](specs/HU-03.md) |
 | Falta `operationId` | Se acepta | [HU-03](specs/HU-03.md) |
 | Misma cuenta como origen y destino | `201`, y el saldo no cambia | [HU-04](specs/HU-04.md) |
 | Transferir más que el saldo | La cuenta queda en negativo | [HU-05](specs/HU-05.md) |
+| Conversión que da cero, o un `fx` tan grande que el resultado no entra en la base | `500`, sin mover dinero | [HU-06](specs/HU-06.md) |
 | Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |
 | Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal | [HU-09](specs/HU-09.md) |
 | JSON mal formado | `400` con otro formato de error | [HU-10](specs/HU-10.md) |

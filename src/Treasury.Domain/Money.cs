@@ -37,6 +37,18 @@ public readonly record struct Money
 
     public Money Subtract(Money other) => new(Amount - SameCurrency(other).Amount, Currency);
 
+    /// <summary>
+    /// Convierte a otra moneda: <paramref name="fxRate"/> son unidades de destino por 1 de origen. Trunca hacia cero a
+    /// los decimales del destino, así nunca se acredita más que el valor exacto. El resultado puede ser cero.
+    /// </summary>
+    public Money ConvertTo(Currency target, decimal fxRate)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fxRate);
+
+        return Of(decimal.Round(Amount * fxRate, target.Decimals, MidpointRounding.ToZero), target);
+    }
+
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Amount} {Currency}");
 
     // Sumar USD con ARS es un bug de quien llama, no un rechazo de negocio: ese lo decide Account antes de operar.

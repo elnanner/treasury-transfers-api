@@ -43,6 +43,42 @@ public class MoneyTests
         Assert.Throws<InvalidOperationException>(() => a.Subtract(Money.Of(1m, Currency.ARS)));
     }
 
+    [Theory]
+    [InlineData("10", "USD", "1000", "ARS", "10000.00")]
+    [InlineData("0.01", "USD", "1000", "CLP", "10")]
+    [InlineData("100", "CLP", "0.001052", "USD", "0.10")]
+    public void ConvertTo_applies_fx_exactly_when_it_fits(string amount, string source, string fx, string target, string expected)
+    {
+        var converted = Money.Of(Parse(amount), Currency.FromCode(source)).ConvertTo(Currency.FromCode(target), Parse(fx));
+
+        Assert.Equal(target, converted.Currency.Code);
+        Assert.Equal(expected, converted.Amount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData("1.00", "950.7", "CLP", "950")]
+    [InlineData("1.00", "1.239", "ARS", "1.23")]
+    [InlineData("1.00", "0.999999", "ARS", "0.99")]
+    [InlineData("0.01", "0.5", "CLP", "0")]
+    public void ConvertTo_truncates_toward_zero_never_rounds_up(string amount, string fx, string target, string expected)
+    {
+        var converted = Money.Of(Parse(amount), Currency.USD).ConvertTo(Currency.FromCode(target), Parse(fx));
+
+        Assert.Equal(expected, converted.Amount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    public void ConvertTo_rejects_non_positive_fx(string fx)
+    {
+        var money = Money.Of(1m, Currency.USD);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => money.ConvertTo(Currency.ARS, Parse(fx)));
+    }
+
+    private static decimal Parse(string value) => decimal.Parse(value, CultureInfo.InvariantCulture);
+
     [Fact]
     public void Currency_TryParse_accepts_only_exact_uppercase_known_codes()
     {

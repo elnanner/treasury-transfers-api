@@ -15,7 +15,7 @@ public class FundsTransferTests
     {
         var amount = Money.Of(100m, Currency.USD);
 
-        var transaction = FundsTransfer.Execute(_source, _target, amount, OperationId, Now).Value;
+        var transaction = FundsTransfer.Execute(_source, _target, amount, null, OperationId, Now).Value;
 
         Assert.Equal(Money.Of(9900m, Currency.USD), _source.Balance);
         Assert.Equal(Money.Of(600m, Currency.USD), _target.Balance);
@@ -33,7 +33,7 @@ public class FundsTransferTests
     [Fact]
     public void Request_currency_must_match_source_account_currency()
     {
-        var result = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.ARS), OperationId, Now);
+        var result = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.ARS), null, OperationId, Now);
 
         Assert.Equal("CURRENCY_MISMATCH", result.Error.Code);
         Assert.Equal(ErrorKind.Unprocessable, result.Error.Kind);
@@ -41,16 +41,90 @@ public class FundsTransferTests
     }
 
     [Fact]
-    public void Rejected_credit_does_not_leave_a_debit_behind()
+    public void Cross_currency_applies_fx()
     {
-        // La origen acepta el débito y la destino rechaza el crédito: el caso que perdería dinero si se debitara primero.
-        var pesos = new Account("ACC-ARS-1", Money.Of(1000000m, Currency.ARS));
+        var pesos = Pesos();
 
-        var result = FundsTransfer.Execute(_source, pesos, Money.Of(100m, Currency.USD), OperationId, Now);
+        var transaction = FundsTransfer.Execute(_source, pesos, Money.Of(10m, Currency.USD), 1000m, OperationId, Now).Value;
 
-        Assert.Equal("CURRENCY_MISMATCH", result.Error.Code);
-        Assert.Contains("ACC-ARS-1", result.Error.Message, StringComparison.Ordinal);
+        Assert.Equal(Money.Of(9990m, Currency.USD), _source.Balance);
+        Assert.Equal(Money.Of(1010000m, Currency.ARS), pesos.Balance);
+        Assert.Equal(Money.Of(10m, Currency.USD), transaction.AmountDebited);
+        Assert.Equal(Money.Of(10000m, Currency.ARS), transaction.AmountCredited);
+        Assert.Equal(1000m, transaction.FxRate);
+    }
+
+    [Fact]
+    public void Credit_to_CLP_is_truncated_to_whole_units()
+    {
+        var clp = new Account("ACC-CLP-1", Money.Of(0m, Currency.CLP));
+
+        var transaction = FundsTransfer.Execute(_source, clp, Money.Of(1m, Currency.USD), 950.7m, OperationId, Now).Value;
+
+        Assert.Equal(Money.Of(950m, Currency.CLP), transaction.AmountCredited);
+        Assert.Equal(Money.Of(950m, Currency.CLP), clp.Balance);
+    }
+
+    [Fact]
+    public void Cross_currency_creates_four_entries_balanced_per_currency()
+    {
+        var dollars = Money.Of(100m, Currency.USD);
+        var converted = Money.Of(100000m, Currency.ARS);
+
+        var transaction = FundsTransfer.Execute(_source, Pesos(), dollars, 1000m, OperationId, Now).Value;
+
+        Assert.Equal(
+            [
+                ("ACC-USD-1", EntryDirection.Debit, dollars),
+                ("FX-BRIDGE-USD", EntryDirection.Credit, dollars),
+                ("FX-BRIDGE-ARS", EntryDirection.Debit, converted),
+                ("ACC-ARS-1", EntryDirection.Credit, converted),
+            ],
+            transaction.Entries.Select(e => (e.AccountId, e.Direction, e.Amount)));
+    }
+
+    [Fact]
+    public void Same_currency_transfer_records_no_fx_rate()
+    {
+        var transaction = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.USD), null, OperationId, Now).Value;
+
+        Assert.Null(transaction.FxRate);
+    }
+
+    [Fact]
+    public void Fx_with_same_currency_is_rejected()
+    {
+        var result = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.USD), 1m, OperationId, Now);
+
+        Assert.Equal("FX_NOT_ALLOWED", result.Error.Code);
+        Assert.Equal(ErrorKind.Validation, result.Error.Kind);
         AssertNothingMoved();
+    }
+
+    [Fact]
+    public void Missing_fx_for_cross_currency_is_rejected()
+    {
+        var pesos = Pesos();
+
+        var result = FundsTransfer.Execute(_source, pesos, Money.Of(100m, Currency.USD), null, OperationId, Now);
+
+        Assert.Equal("FX_REQUIRED", result.Error.Code);
+        Assert.Equal(ErrorKind.Validation, result.Error.Kind);
+        AssertNothingMoved();
+        Assert.Equal((Money.Of(1000000m, Currency.ARS), 0L), (pesos.Balance, pesos.Version));
+    }
+
+    [Fact]
+    public void Converted_amount_that_truncates_to_zero_never_moves_money()
+    {
+        // USD 0.01 a 0.5 son 0.005 pesos chilenos: debitar sin acreditar nada sería perder la plata.
+        var clp = new Account("ACC-CLP-1", Money.Of(0m, Currency.CLP));
+
+        Assert.Throws<ArgumentException>(
+            () => FundsTransfer.Execute(_source, clp, Money.Of(0.01m, Currency.USD), 0.5m, OperationId, Now));
+
+        AssertNothingMoved();
+        Assert.Equal((Money.Of(0m, Currency.CLP), 0L), (clp.Balance, clp.Version));
     }
 
     [Theory]
@@ -59,10 +133,12 @@ public class FundsTransferTests
     public void Non_positive_amount_never_moves_money(int amount)
     {
         Assert.Throws<ArgumentException>(
-            () => FundsTransfer.Execute(_source, _target, Money.Of(amount, Currency.USD), OperationId, Now));
+            () => FundsTransfer.Execute(_source, _target, Money.Of(amount, Currency.USD), null, OperationId, Now));
 
         AssertNothingMoved();
     }
+
+    private static Account Pesos() => new("ACC-ARS-1", Money.Of(1000000m, Currency.ARS));
 
     private void AssertNothingMoved()
     {

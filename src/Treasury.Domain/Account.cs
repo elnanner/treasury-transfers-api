@@ -15,6 +15,21 @@ public sealed class Account
         BalanceAmount = balance.Amount;
     }
 
+    /// <summary>La cuenta puente de una moneda. Nace en cero.</summary>
+    public static Account FxBridge(Currency currency)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+
+        return new Account(FxBridgeId(currency), Money.Of(0m, currency)) { Kind = AccountKind.FxBridge };
+    }
+
+    public static string FxBridgeId(Currency currency)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+
+        return $"FX-BRIDGE-{currency.Code}";
+    }
+
     /// <summary>Lo usa EF Core para reconstruir la cuenta desde la base.</summary>
     private Account()
     {
@@ -25,6 +40,8 @@ public sealed class Account
     public string Id { get; private set; }
 
     public Currency Currency { get; private set; }
+
+    public AccountKind Kind { get; private set; }
 
     public Money Balance => Money.Of(BalanceAmount, Currency);
 

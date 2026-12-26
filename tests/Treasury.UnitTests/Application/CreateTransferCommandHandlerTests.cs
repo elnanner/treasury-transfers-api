@@ -41,7 +41,34 @@ public class CreateTransferCommandHandlerTests
         Assert.Equal(Money.Of(500m, Currency.USD), _target.Balance);
     }
 
-    private ValueTask<Result<TransferOutcome>> HandleAsync(string source, string target, string currency) =>
-        new CreateTransferCommandHandler(new FakeAccountRepository(_source, _target), _ledger, new FixedTimeProvider(Now))
-            .Handle(new CreateTransferCommand(OperationId, source, target, 100m, currency), CancellationToken.None);
+    [Fact]
+    public async Task Bridge_accounts_balance_is_never_mutated()
+    {
+        var pesos = new Account("ACC-ARS-1", Money.Of(1000000m, Currency.ARS));
+        var dollarBridge = Account.FxBridge(Currency.USD);
+        var pesoBridge = Account.FxBridge(Currency.ARS);
+
+        var result = await HandleAsync("ACC-USD-1", "ACC-ARS-1", "USD", 1000m, [_source, pesos, dollarBridge, pesoBridge]);
+
+        Assert.Equal(4, result.Value.Transaction.Entries.Count);
+        Assert.Equal((0m, 0L), (dollarBridge.Balance.Amount, dollarBridge.Version));
+        Assert.Equal((0m, 0L), (pesoBridge.Balance.Amount, pesoBridge.Version));
+    }
+
+    [Theory]
+    [InlineData("FX-BRIDGE-USD", "ACC-USD-2")]
+    [InlineData("ACC-USD-1", "FX-BRIDGE-USD")]
+    public async Task Bridge_account_cannot_be_source_or_target(string source, string target)
+    {
+        var result = await HandleAsync(source, target, "USD", null, [_source, _target, Account.FxBridge(Currency.USD)]);
+
+        Assert.Equal("ACCOUNT_NOT_FOUND", result.Error.Code);
+        Assert.Empty(_ledger.Transactions);
+    }
+
+    private ValueTask<Result<TransferOutcome>> HandleAsync(
+        string source, string target, string currency, decimal? fx = null, Account[]? accounts = null) =>
+        new CreateTransferCommandHandler(
+                new FakeAccountRepository(accounts ?? [_source, _target]), _ledger, new FixedTimeProvider(Now))
+            .Handle(new CreateTransferCommand(OperationId, source, target, 100m, currency, fx), CancellationToken.None);
 }

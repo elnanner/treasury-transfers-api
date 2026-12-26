@@ -25,6 +25,9 @@ internal sealed class LedgerTransactionConfiguration : IEntityTypeConfiguration<
         builder.Property<decimal>("CreditedAmount").IsMoneyAmount("amount_credited");
         builder.Property<Currency>("TargetCurrency").IsCurrencyCode("target_currency");
 
+        // Los mismos 6 decimales que acepta el comando: lo guardado es lo aplicado.
+        builder.Property(t => t.FxRate).HasColumnName("fx_rate").HasPrecision(18, 6);
+
         builder.Property(t => t.CreatedAt).HasColumnName("created_at");
 
         builder.HasMany(t => t.Entries).WithOne().HasForeignKey("TransactionId").OnDelete(DeleteBehavior.Restrict);

@@ -10,7 +10,7 @@ Cada regla se escribe una vez, en el lugar que tiene los datos para decidirla:
 |---|---|---|---|
 | 1 | La forma del pedido | `CreateTransferCommand.Validate`, sin consultar la base | 400 |
 | 2 | Que existan la cuenta origen y la destino | Handler | 404 |
-| 3 | Las reglas de negocio | `Account` y `FundsTransfer` | 422 |
+| 3 | Las reglas de negocio | `Account` y `FundsTransfer` | 422, o 400 si sobra o falta el `fx` |
 
 - `Account.CanDebit` y `CanCredit` definen cuándo una cuenta puede operar. Los usan `Debit` y `Credit`, y también `FundsTransfer`.
 - `FundsTransfer` coordina las dos cuentas: **primero comprueba todo y crea la transacción del ledger, después cambia los saldos**. Un rechazo no deja un débito sin su crédito, ni siquiera en memoria.
@@ -30,7 +30,7 @@ Las reglas se prueban en milisegundos, sin base ni servidor.
 `CanDebit` se evalúa dos veces por transferencia: al comprobar y al debitar. Es una comparación en memoria.
 
 ## Mitigación
-Un test usa un destino que rechaza el crédito y comprueba que la cuenta origen no cambió.
+Un test hace que la conversión falle después de aceptar el débito y comprueba que ninguna cuenta cambió.
 
 ## Cuándo cambiaría
 Si las reglas dependieran del cliente o del país, se moverían a políticas configurables, siempre dentro del dominio.

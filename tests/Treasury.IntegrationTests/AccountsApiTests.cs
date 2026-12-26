@@ -30,6 +30,20 @@ public sealed class AccountsApiTests(PostgresFixture postgres) : IAsyncLifetime
         Assert.Equal(expectedJson, await response.Content.ReadAsStringAsync());
     }
 
+    [Theory]
+    [InlineData("FX-BRIDGE-USD")]
+    [InlineData("FX-BRIDGE-ARS")]
+    [InlineData("FX-BRIDGE-CLP")]
+    public async Task Get_bridge_account_is_404(string id)
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await client.GetAsync($"/accounts/{id}");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("ACCOUNT_NOT_FOUND", (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+    }
+
     [Fact]
     public async Task Get_unknown_account_is_404_with_error_body()
     {

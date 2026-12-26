@@ -1,3 +1,4 @@
+using System.Globalization;
 using DispatchR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,6 +74,20 @@ public sealed class TransferPipelineTests : IDisposable
         Assert.Equal([1001, 1003], LoggedEvents());
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1000")]
+    [InlineData("950.1234567")] // 7 decimales: se guardan 6, así que se rechaza en vez de redondear
+    public async Task Non_positive_or_too_precise_fx_is_invalid(string fx)
+    {
+        var result = await SendAsync(fx: decimal.Parse(fx, CultureInfo.InvariantCulture));
+
+        Assert.Equal("INVALID_FX", result.Error.Code);
+        Assert.Equal(ErrorKind.Validation, result.Error.Kind);
+        Assert.Empty(_steps);
+        Assert.Equal(0, _accounts.Queries);
+    }
+
     [Fact]
     public async Task Failed_result_is_not_committed()
     {
@@ -142,10 +157,10 @@ public sealed class TransferPipelineTests : IDisposable
 
     private int[] LoggedEvents() => [.. _logs.Entries.Select(e => e.EventId.Id).Where(id => id is >= 1000 and < 1100)];
 
-    private async Task<Result<TransferOutcome>> SendAsync(string source = "ACC-USD-1", string target = "ACC-USD-2", string currency = "USD")
+    private async Task<Result<TransferOutcome>> SendAsync(string source = "ACC-USD-1", string target = "ACC-USD-2", string currency = "USD", decimal? fx = null)
     {
         using var scope = _provider.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IMediator>()
-            .Send(new CreateTransferCommand(OperationId, source, target, 4321m, currency), CancellationToken.None);
+            .Send(new CreateTransferCommand(OperationId, source, target, 4321m, currency, fx), CancellationToken.None);
     }
 }

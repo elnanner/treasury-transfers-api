@@ -35,3 +35,70 @@ Content-Type: application/json
   "amount": 100.00,
   "currency": "ARS"
 }
+
+### Convertir USD 100.00 a pesos: 201, acredita ARS 100000.00
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a12",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-ARS-1",
+  "amount": 100.00,
+  "currency": "USD",
+  "fx": 1000
+}
+
+### Convertir USD 1.00 a pesos chilenos: 201, acredita CLP 950 (trunca 950.7)
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a13",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-CLP-1",
+  "amount": 1.00,
+  "currency": "USD",
+  "fx": 950.7
+}
+
+### Entre monedas distintas sin fx: 400 FX_REQUIRED
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a14",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-ARS-1",
+  "amount": 100.00,
+  "currency": "USD"
+}
+
+### fx entre cuentas de la misma moneda: 400 FX_NOT_ALLOWED
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a15",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 100.00,
+  "currency": "USD",
+  "fx": 1000
+}
+
+### fx cero: 400 INVALID_FX
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a16",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-ARS-1",
+  "amount": 100.00,
+  "currency": "USD",
+  "fx": 0
+}
+
+### Una cuenta puente no se puede consultar: 404 ACCOUNT_NOT_FOUND
+GET {{host}}/accounts/FX-BRIDGE-USD

@@ -19,3 +19,5 @@ El índice crece con cada decisión: cada ADR se agrega a esta tabla en el mismo
 | [ADR-011](ADR-011-ledger-inmutable.md) | Ledger inmutable |
 | [ADR-012](ADR-012-partida-doble-y-cuentas-puente.md) | Ledger de partida doble y cuentas puente |
 | [ADR-013](ADR-013-reglas-en-el-dominio-y-orden-de-validacion.md) | Reglas en el dominio y orden de validación |
+| [ADR-014](ADR-014-reglas-del-tipo-de-cambio.md) | Cuándo se pide el `fx` y cómo se expresa |
+| [ADR-015](ADR-015-truncar-al-convertir.md) | El monto convertido se trunca |

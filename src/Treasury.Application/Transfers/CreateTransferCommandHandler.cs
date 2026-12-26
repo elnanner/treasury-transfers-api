@@ -26,7 +26,8 @@ public sealed class CreateTransferCommandHandler(IAccountRepository accounts, IL
         }
 
         var amount = Money.Of(request.Amount, Currency.FromCode(request.Currency));
-        var transfer = FundsTransfer.Execute(source, target, amount, request.OperationId, timeProvider.GetUtcNow());
+        var transfer = FundsTransfer.Execute(
+            source, target, amount, request.Fx, request.OperationId, timeProvider.GetUtcNow());
         if (!transfer.IsSuccess)
         {
             return transfer.Error;

@@ -5,13 +5,21 @@ using Treasury.Domain;
 namespace Treasury.Application.Transfers;
 
 public sealed record CreateTransferCommand(
-    Guid OperationId, string SourceAccountId, string TargetAccountId, decimal Amount, string Currency)
+    Guid OperationId, string SourceAccountId, string TargetAccountId, decimal Amount, string Currency, decimal? Fx = null)
     : IRequest<CreateTransferCommand, ValueTask<Result<TransferOutcome>>>, ICommand
 {
-    public Result Validate() =>
-        string.IsNullOrWhiteSpace(SourceAccountId) || string.IsNullOrWhiteSpace(TargetAccountId)
-            ? Errors.InvalidAccountId
-            : Result.Success;
+    // Se guardan 6 decimales: aceptar más haría que la base redondee y el ledger muestre un cambio que no se aplicó.
+    private const int FxDecimals = 6;
+
+    public Result Validate()
+    {
+        if (string.IsNullOrWhiteSpace(SourceAccountId) || string.IsNullOrWhiteSpace(TargetAccountId))
+        {
+            return Errors.InvalidAccountId;
+        }
+
+        return Fx is { } fx && (fx <= 0 || decimal.Round(fx, FxDecimals) != fx) ? Errors.InvalidFx : Result.Success;
+    }
 }
 
 /// <param name="Transaction">La transacción registrada en el ledger.</param>

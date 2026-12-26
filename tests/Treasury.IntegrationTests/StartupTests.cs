@@ -71,7 +71,8 @@ public sealed class StartupTests(PostgresFixture postgres)
 
         Assert.Contains("123.45", await client.GetStringAsync("/accounts/ACC-USD-1"), StringComparison.Ordinal);
         await using var count = new NpgsqlCommand("SELECT count(*) FROM accounts", connection);
-        Assert.Equal(4L, await count.ExecuteScalarAsync());
+        // Las 4 de clientes y las 3 cuentas puente.
+        Assert.Equal(7L, await count.ExecuteScalarAsync());
     }
 
     [Fact]

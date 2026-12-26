@@ -15,6 +15,6 @@ internal sealed class FakeAccountRepository(params Account[] accounts) : IAccoun
     private Task<Account?> FindAsync(string id)
     {
         Queries++;
-        return Task.FromResult(accounts.SingleOrDefault(a => a.Id == id));
+        return Task.FromResult(accounts.SingleOrDefault(a => a.Id == id && a.Kind == AccountKind.Customer));
     }
 }

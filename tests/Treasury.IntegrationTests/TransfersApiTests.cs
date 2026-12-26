@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
@@ -22,7 +23,10 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
     private const string OperationId = "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10";
 
     // Cada cuenta como id=saldo/versión.
-    private const string SeedBalances = "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-USD-1=10000.0000/0 ACC-USD-2=500.0000/0";
+    private const string SeedBalances = "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-USD-1=10000.0000/0 ACC-USD-2=500.0000/0 " + Bridges;
+
+    // Las puentes nunca cambian: su posición son sus asientos.
+    private const string Bridges = "FX-BRIDGE-ARS=0.0000/0 FX-BRIDGE-CLP=0.0000/0 FX-BRIDGE-USD=0.0000/0";
 
     private readonly string _connectionString;
     private readonly SqlRecorder _sql = new();
@@ -67,7 +71,7 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         Assert.Contains("\"balance\":9900.00", await client.GetStringAsync("/accounts/ACC-USD-1"), StringComparison.Ordinal);
         Assert.Contains("\"balance\":600.00", await client.GetStringAsync("/accounts/ACC-USD-2"), StringComparison.Ordinal);
         Assert.Equal(
-            "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-USD-1=9900.0000/1 ACC-USD-2=600.0000/1",
+            "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-USD-1=9900.0000/1 ACC-USD-2=600.0000/1 " + Bridges,
             await BalancesAsync());
         Assert.Equal(
             $"{OperationId} Completed ACC-USD-1 100.0000 USD ACC-USD-2 100.0000 USD 2026-05-28T13:00:00",
@@ -82,13 +86,61 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
                 SELECT string_agg(concat_ws(' ', e.direction, e.account_id, e.amount, e.currency), ';' ORDER BY e.direction)
                 FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.transaction_id
                 """));
+        Assert.Equal("USD 0.0000", await LedgerBalanceByCurrencyAsync());
+    }
+
+    [Fact]
+    public async Task Cross_currency_transfer_persists_fx_rate_and_four_entries_balanced_per_currency()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(client, target: "ACC-ARS-1", fx: 1000m);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var json = await response.Content.ReadAsStringAsync();
+        Assert.Contains("\"amountDebited\":100.00,\"amountCredited\":100000.00,", json, StringComparison.Ordinal);
         Assert.Equal(
-            "USD 0.0000",
+            "ACC-ARS-1=1100000.0000/1 ACC-CLP-1=0.0000/0 ACC-USD-1=9900.0000/1 ACC-USD-2=500.0000/0 " + Bridges,
+            await BalancesAsync());
+        Assert.Equal("1000.000000", await ScalarAsync("SELECT fx_rate::text FROM ledger_transactions"));
+        Assert.Equal(
+            "Debit ACC-USD-1 100.0000 USD;Credit FX-BRIDGE-USD 100.0000 USD;"
+                + "Debit FX-BRIDGE-ARS 100000.0000 ARS;Credit ACC-ARS-1 100000.0000 ARS",
             await ScalarAsync("""
-                SELECT string_agg(currency || ' ' || total, ';') FROM (
-                    SELECT currency, SUM(CASE direction WHEN 'Credit' THEN amount ELSE -amount END) AS total
-                    FROM ledger_entries GROUP BY currency) balance
+                SELECT string_agg(concat_ws(' ', direction, account_id, amount, currency), ';' ORDER BY currency DESC, direction DESC)
+                FROM ledger_entries
                 """));
+        Assert.Equal("ARS 0.0000;USD 0.0000", await LedgerBalanceByCurrencyAsync());
+        Assert.Equal(2, _sql.Commands.Sum(sql => UpdateAccountsRegex().Count(sql)));
+    }
+
+    [Fact]
+    public async Task Conversion_to_CLP_credits_the_truncated_amount()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(client, target: "ACC-CLP-1", amount: 1.00m, fx: 950.7m);
+
+        var json = await response.Content.ReadAsStringAsync();
+        Assert.Contains("\"amountDebited\":1.00,\"amountCredited\":950,", json, StringComparison.Ordinal);
+        Assert.Equal(
+            "950.0000 950.700000",
+            await ScalarAsync("SELECT amount_credited || ' ' || fx_rate FROM ledger_transactions"));
+        Assert.Equal("CLP 0.0000;USD 0.0000", await LedgerBalanceByCurrencyAsync());
+    }
+
+    [Theory]
+    [InlineData("FX-BRIDGE-USD", "ACC-USD-2")]
+    [InlineData("ACC-USD-1", "FX-BRIDGE-USD")]
+    public async Task Transfer_using_a_bridge_account_is_404(string source, string target)
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(client, source, target);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("ACCOUNT_NOT_FOUND", (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+        await AssertNothingPersistedAsync();
     }
 
     [Fact]
@@ -111,17 +163,23 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("ACC-USD-1", "ACC-USD-2", "ARS",HttpStatusCode.UnprocessableEntity, "CURRENCY_MISMATCH")]
-    [InlineData("ACC-USD-1", "ACC-ARS-1", "USD", HttpStatusCode.UnprocessableEntity, "CURRENCY_MISMATCH")]
-    [InlineData("NOPE", "ACC-USD-2", "USD", HttpStatusCode.NotFound, "ACCOUNT_NOT_FOUND")]
-    [InlineData("ACC-USD-1", "NOPE", "USD", HttpStatusCode.NotFound, "ACCOUNT_NOT_FOUND")]
-    [InlineData("", "ACC-USD-2", "USD", HttpStatusCode.BadRequest, "INVALID_ACCOUNT_ID")]
-    [InlineData("ACC-USD-1", null, "USD", HttpStatusCode.BadRequest, "INVALID_ACCOUNT_ID")]
-    public async Task Rejected_transfer_persists_nothing(string source, string? target, string currency, HttpStatusCode status, string code)
+    [InlineData("ACC-USD-1", "ACC-USD-2", "ARS", null, HttpStatusCode.UnprocessableEntity, "CURRENCY_MISMATCH")]
+    [InlineData("ACC-USD-1", "ACC-ARS-1", "USD", null, HttpStatusCode.BadRequest, "FX_REQUIRED")]
+    [InlineData("ACC-USD-1", "ACC-USD-2", "USD", "1", HttpStatusCode.BadRequest, "FX_NOT_ALLOWED")]
+    [InlineData("ACC-USD-1", "ACC-ARS-1", "USD", "0", HttpStatusCode.BadRequest, "INVALID_FX")]
+    [InlineData("ACC-USD-1", "ACC-ARS-1", "USD", "-1000", HttpStatusCode.BadRequest, "INVALID_FX")]
+    [InlineData("ACC-USD-1", "ACC-ARS-1", "USD", "950.1234567", HttpStatusCode.BadRequest, "INVALID_FX")]
+    [InlineData("NOPE", "ACC-USD-2", "USD", null, HttpStatusCode.NotFound, "ACCOUNT_NOT_FOUND")]
+    [InlineData("ACC-USD-1", "NOPE", "USD", null, HttpStatusCode.NotFound, "ACCOUNT_NOT_FOUND")]
+    [InlineData("", "ACC-USD-2", "USD", null, HttpStatusCode.BadRequest, "INVALID_ACCOUNT_ID")]
+    [InlineData("ACC-USD-1", null, "USD", null, HttpStatusCode.BadRequest, "INVALID_ACCOUNT_ID")]
+    public async Task Rejected_transfer_persists_nothing(
+        string source, string? target, string currency, string? fx, HttpStatusCode status, string code)
     {
         using var client = _factory.CreateClient();
 
-        using var response = await PostAsync(client, source, target, currency);
+        using var response = await PostAsync(
+            client, source, target, currency, fx: fx is null ? null : decimal.Parse(fx, CultureInfo.InvariantCulture));
 
         Assert.Equal(status, response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ErrorBody>();
@@ -165,10 +223,22 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
     }
 
     private static Task<HttpResponseMessage> PostAsync(
-        HttpClient client, string? source = "ACC-USD-1", string? target = "ACC-USD-2", string currency = "USD") =>
+        HttpClient client,
+        string? source = "ACC-USD-1",
+        string? target = "ACC-USD-2",
+        string currency = "USD",
+        decimal amount = 100.00m,
+        decimal? fx = null) =>
         client.PostAsJsonAsync(
             "/transfers",
-            new { operationId = OperationId, sourceAccountId = source, targetAccountId = target, amount = 100.00m, currency });
+            new { operationId = OperationId, sourceAccountId = source, targetAccountId = target, amount, currency, fx });
+
+    private Task<object?> LedgerBalanceByCurrencyAsync() =>
+        ScalarAsync("""
+            SELECT string_agg(currency || ' ' || total, ';' ORDER BY currency) FROM (
+                SELECT currency, SUM(CASE direction WHEN 'Credit' THEN amount ELSE -amount END) AS total
+                FROM ledger_entries GROUP BY currency) balance
+            """);
 
     private async Task AssertNothingPersistedAsync()
     {

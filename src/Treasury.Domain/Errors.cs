@@ -6,6 +6,15 @@ public static class Errors
     public static Error InvalidAccountId { get; } =
         new("INVALID_ACCOUNT_ID", "sourceAccountId and targetAccountId are required.", ErrorKind.Validation);
 
+    public static Error InvalidFx { get; } =
+        new("INVALID_FX", "fx must be greater than zero, with at most 6 decimals.", ErrorKind.Validation);
+
+    public static Error FxRequired(Currency source, Currency target) =>
+        new("FX_REQUIRED", $"fx is required to transfer from {source} to {target}.", ErrorKind.Validation);
+
+    public static Error FxNotAllowed(Currency currency) =>
+        new("FX_NOT_ALLOWED", $"fx is not allowed when both accounts operate in {currency}.", ErrorKind.Validation);
+
     public static Error AccountNotFound(string id) =>
         new("ACCOUNT_NOT_FOUND", $"Account '{id}' does not exist.", ErrorKind.NotFound);
 

@@ -39,6 +39,12 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(3)")
                         .HasColumnName("currency");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("kind");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint")
                         .HasColumnName("version");
@@ -53,6 +59,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             Id = "ACC-USD-1",
                             BalanceAmount = 10000.00m,
                             Currency = "USD",
+                            Kind = "Customer",
                             Version = 0L
                         },
                         new
@@ -60,6 +67,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             Id = "ACC-USD-2",
                             BalanceAmount = 500.00m,
                             Currency = "USD",
+                            Kind = "Customer",
                             Version = 0L
                         },
                         new
@@ -67,6 +75,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             Id = "ACC-ARS-1",
                             BalanceAmount = 1000000.00m,
                             Currency = "ARS",
+                            Kind = "Customer",
                             Version = 0L
                         },
                         new
@@ -74,6 +83,31 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             Id = "ACC-CLP-1",
                             BalanceAmount = 0m,
                             Currency = "CLP",
+                            Kind = "Customer",
+                            Version = 0L
+                        },
+                        new
+                        {
+                            Id = "FX-BRIDGE-USD",
+                            BalanceAmount = 0m,
+                            Currency = "USD",
+                            Kind = "FxBridge",
+                            Version = 0L
+                        },
+                        new
+                        {
+                            Id = "FX-BRIDGE-ARS",
+                            BalanceAmount = 0m,
+                            Currency = "ARS",
+                            Kind = "FxBridge",
+                            Version = 0L
+                        },
+                        new
+                        {
+                            Id = "FX-BRIDGE-CLP",
+                            BalanceAmount = 0m,
+                            Currency = "CLP",
+                            Kind = "FxBridge",
                             Version = 0L
                         });
                 });
@@ -140,6 +174,11 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("DebitedAmount")
                         .HasColumnType("numeric(19,4)")
                         .HasColumnName("amount_debited");
+
+                    b.Property<decimal?>("FxRate")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("fx_rate");
 
                     b.Property<Guid>("OperationId")
                         .HasColumnType("uuid")
