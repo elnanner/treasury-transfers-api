@@ -45,6 +45,12 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("kind");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
                     b.Property<long>("Version")
                         .HasColumnType("bigint")
                         .HasColumnName("version");
@@ -60,6 +66,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             BalanceAmount = 10000.00m,
                             Currency = "USD",
                             Kind = "Customer",
+                            Status = "Active",
                             Version = 0L
                         },
                         new
@@ -68,6 +75,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             BalanceAmount = 500.00m,
                             Currency = "USD",
                             Kind = "Customer",
+                            Status = "Active",
                             Version = 0L
                         },
                         new
@@ -76,6 +84,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             BalanceAmount = 1000000.00m,
                             Currency = "ARS",
                             Kind = "Customer",
+                            Status = "Active",
                             Version = 0L
                         },
                         new
@@ -84,6 +93,16 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             BalanceAmount = 0m,
                             Currency = "CLP",
                             Kind = "Customer",
+                            Status = "Active",
+                            Version = 0L
+                        },
+                        new
+                        {
+                            Id = "ACC-FROZEN",
+                            BalanceAmount = 9999.00m,
+                            Currency = "USD",
+                            Kind = "Customer",
+                            Status = "Frozen",
                             Version = 0L
                         },
                         new
@@ -92,6 +111,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             BalanceAmount = 0m,
                             Currency = "USD",
                             Kind = "FxBridge",
+                            Status = "Active",
                             Version = 0L
                         },
                         new
@@ -100,6 +120,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             BalanceAmount = 0m,
                             Currency = "ARS",
                             Kind = "FxBridge",
+                            Status = "Active",
                             Version = 0L
                         },
                         new
@@ -108,6 +129,7 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                             BalanceAmount = 0m,
                             Currency = "CLP",
                             Kind = "FxBridge",
+                            Status = "Active",
                             Version = 0L
                         });
                 });

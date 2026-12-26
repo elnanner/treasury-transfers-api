@@ -1,3 +1,4 @@
+using System.Globalization;
 using Treasury.Domain;
 
 namespace Treasury.UnitTests.Domain;
@@ -137,6 +138,54 @@ public class FundsTransferTests
 
         AssertNothingMoved();
     }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Frozen_source_or_target_is_rejected_without_mutation(bool frozenSource, bool frozenTarget)
+    {
+        var source = Dollars("ACC-SOURCE", frozenSource);
+        var target = Dollars("ACC-TARGET", frozenTarget);
+
+        var result = FundsTransfer.Execute(source, target, Money.Of(100m, Currency.USD), null, OperationId, Now);
+
+        Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
+        Assert.Contains(frozenSource ? "ACC-SOURCE" : "ACC-TARGET", result.Error.Message, StringComparison.Ordinal);
+        Assert.Equal((Money.Of(9999m, Currency.USD), 0L), (source.Balance, source.Version));
+        Assert.Equal((Money.Of(9999m, Currency.USD), 0L), (target.Balance, target.Version));
+    }
+
+    [Fact]
+    public void Frozen_source_is_reported_before_frozen_target()
+    {
+        var result = FundsTransfer.Execute(
+            Dollars("ACC-SOURCE", frozen: true), Dollars("ACC-TARGET", frozen: true), Money.Of(100m, Currency.USD), null, OperationId, Now);
+
+        Assert.Contains("ACC-SOURCE", result.Error.Message, StringComparison.Ordinal);
+    }
+
+    // El orden es parte del contrato: el congelamiento se informa antes que cualquier problema de moneda o de fx.
+    [Theory]
+    [InlineData("ARS", null)] // falta el fx
+    [InlineData("USD", null)] // la moneda no es la de la origen
+    [InlineData("ARS", "1000")]
+    public void Frozen_target_is_reported_before_currency_and_fx_problems(string amountCurrency, string? fx)
+    {
+        var frozen = Dollars("ACC-FROZEN", frozen: true);
+
+        var result = FundsTransfer.Execute(
+            Pesos(),
+            frozen,
+            Money.Of(100m, Currency.FromCode(amountCurrency)),
+            fx is null ? null : decimal.Parse(fx, CultureInfo.InvariantCulture),
+            OperationId,
+            Now);
+
+        Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
+    }
+
+    private static Account Dollars(string id, bool frozen) =>
+        new(id, Money.Of(9999m, Currency.USD), frozen ? AccountStatus.Frozen : AccountStatus.Active);
 
     private static Account Pesos() => new("ACC-ARS-1", Money.Of(1000000m, Currency.ARS));
 

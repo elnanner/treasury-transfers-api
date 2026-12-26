@@ -24,6 +24,12 @@ public sealed record CreateTransferCommand(
             return Errors.InvalidAccountId;
         }
 
+        // Comparación exacta, como la base: los ids distinguen mayúsculas.
+        if (string.Equals(SourceAccountId, TargetAccountId, StringComparison.Ordinal))
+        {
+            return Errors.SameAccount;
+        }
+
         if (!Domain.Currency.TryParse(Currency, out var currency))
         {
             return Errors.InvalidCurrency;

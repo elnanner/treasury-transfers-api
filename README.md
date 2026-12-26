@@ -42,7 +42,7 @@ curl http://localhost:8080/accounts/ACC-USD-1
 ```
 
 ```json
-{"id":"ACC-USD-1","currency":"USD","balance":10000.00}
+{"id":"ACC-USD-1","currency":"USD","balance":10000.00,"status":"ACTIVE"}
 ```
 
 Una cuenta que no existe responde `404`:
@@ -59,12 +59,15 @@ Todos los errores tienen esa forma. El `traceId` cambia en cada pedido y sirve p
 
 Cuentas de ejemplo:
 
-| Cuenta | Moneda | Saldo inicial |
-|---|---|---|
-| `ACC-USD-1` | USD | 10000.00 |
-| `ACC-USD-2` | USD | 500.00 |
-| `ACC-ARS-1` | ARS | 1000000.00 |
-| `ACC-CLP-1` | CLP | 0 |
+| Cuenta | Moneda | Saldo inicial | Estado |
+|---|---|---|---|
+| `ACC-USD-1` | USD | 10000.00 | `ACTIVE` |
+| `ACC-USD-2` | USD | 500.00 | `ACTIVE` |
+| `ACC-ARS-1` | ARS | 1000000.00 | `ACTIVE` |
+| `ACC-CLP-1` | CLP | 0 | `ACTIVE` |
+| `ACC-FROZEN` | USD | 9999.00 | `FROZEN` |
+
+Una cuenta `FROZEN` (congelada, por ejemplo por compliance) se puede consultar, pero no puede enviar ni recibir dinero.
 
 La tabla `accounts` tiene además tres cuentas de sistema, `FX-BRIDGE-USD`, `FX-BRIDGE-ARS` y `FX-BRIDGE-CLP`, que respaldan las conversiones. Para la API no existen.
 
@@ -103,9 +106,11 @@ Si se rechaza, no se mueve dinero:
 |---|---|---|
 | Falta `operationId` o es `00000000-0000-0000-0000-000000000000` | 400 | `INVALID_OPERATION_ID` |
 | Falta el id de una cuenta | 400 | `INVALID_ACCOUNT_ID` |
+| El origen y el destino son la misma cuenta | 400 | `SAME_ACCOUNT` |
 | `currency` no es `USD`, `ARS` ni `CLP`, en mayúsculas | 400 | `INVALID_CURRENCY` |
 | `amount` cero, negativo, mayor que un billón o con más decimales que la moneda | 400 | `INVALID_AMOUNT` |
 | Una de las cuentas no existe | 404 | `ACCOUNT_NOT_FOUND` |
+| El origen o el destino está congelado | 422 | `ACCOUNT_FROZEN` |
 | `currency` no es la moneda de la cuenta origen | 422 | `CURRENCY_MISMATCH` |
 
 Los decimales de más no se redondean: USD 10.005 se rechaza ([por qué](docs/decisions/ADR-016-rechazar-la-entrada-invalida.md)). USD y ARS admiten 2 decimales, y CLP ninguno.
@@ -120,7 +125,19 @@ curl -i -X POST http://localhost:8080/transfers \
 {"code":"INVALID_AMOUNT","message":"amount must be greater than zero, at most 1000000000000, with at most 2 decimals for USD.","traceId":"04ccfdef321bd7f9046e5a690b18bdb5"}
 ```
 
-Estos pedidos mal formados se rechazan sin consultar la base. Con varios campos mal se informa el primero.
+Los pedidos mal formados (los `400` de la tabla) se rechazan sin consultar la base. Con varios campos mal se informa el primero.
+
+Enviar dinero a la cuenta congelada:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a21","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-FROZEN","amount":100.00,"currency":"USD"}'
+```
+
+```json
+{"code":"ACCOUNT_FROZEN","message":"Account 'ACC-FROZEN' is frozen.","traceId":"c38c5b2deedcea88d7fd38b366677509"}
+```
 
 ### Transferir entre monedas
 
@@ -226,7 +243,6 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 
 | Caso | Qué pasa hoy | Se resuelve en |
 |---|---|---|
-| Misma cuenta como origen y destino | `201`, y el saldo no cambia | [HU-04](specs/HU-04.md) |
 | Transferir más que el saldo | La cuenta queda en negativo | [HU-05](specs/HU-05.md) |
 | Conversión que da cero, o cuyo resultado no entra en la base | `500`, sin mover dinero | [HU-06](specs/HU-06.md) |
 | Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |

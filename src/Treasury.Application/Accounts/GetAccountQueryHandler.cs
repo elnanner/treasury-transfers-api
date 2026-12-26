@@ -13,6 +13,6 @@ public sealed class GetAccountQueryHandler(IAccountRepository accounts)
 
         return account is null
             ? Errors.AccountNotFound(request.AccountId)
-            : new AccountDto(account.Id, account.Currency.Code, account.Balance.Amount);
+            : new AccountDto(account.Id, account.Currency.Code, account.Balance.Amount, account.Status.ToString().ToUpperInvariant());
     }
 }

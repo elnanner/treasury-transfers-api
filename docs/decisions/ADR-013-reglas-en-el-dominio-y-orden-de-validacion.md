@@ -13,6 +13,10 @@ Cada regla se escribe una vez, en el lugar que tiene los datos para decidirla:
 | 3 | Las reglas de negocio | `Account` y `FundsTransfer` | 422, o 400 si sobra o falta el `fx` |
 
 - `Account.CanDebit` y `CanCredit` definen cuándo una cuenta puede operar. Los usan `Debit` y `Credit`, y también `FundsTransfer`.
+- El estado se define una sola vez, en `Account`: `CanDebit` y `CanCredit` rechazan una cuenta congelada con `ACCOUNT_FROZEN`. Ni el handler ni `FundsTransfer` lo consultan por su cuenta.
+- Los dos tienen además una versión sin monto, que responde si la cuenta puede ser origen o destino. `FundsTransfer` las llama antes de mirar moneda y `fx`, porque el monto a acreditar recién se conoce después de convertir.
+- El orden de las reglas es: origen congelada, destino congelada, moneda, `fx` y conversión.
+- "Origen y destino distintos" es parte de la forma del pedido (`SAME_ACCOUNT`, 400): se sabe sin consultar la base.
 - `FundsTransfer` coordina las dos cuentas: **primero comprueba todo y crea la transacción del ledger, después cambia los saldos**. Un rechazo no deja un débito sin su crédito, ni siquiera en memoria.
 - El handler busca, llama al dominio y agrega el resultado al ledger. No revisa moneda, estado ni saldo.
 
@@ -27,7 +31,7 @@ El orden es parte del contrato: ante varios problemas, el cliente recibe siempre
 Las reglas se prueban en milisegundos, sin base ni servidor.
 
 ## Costo
-`CanDebit` se evalúa dos veces por transferencia: al comprobar y al debitar. Es una comparación en memoria.
+El estado y la moneda se evalúan más de una vez por transferencia: al comprobar y al mover el saldo. Son comparaciones en memoria. Además, `FundsTransfer` no impide por sí solo transferir de una cuenta a sí misma: un caso de uso nuevo tendría que validarlo en su pedido.
 
 ## Mitigación
 Un test hace que la conversión falle después de aceptar el débito y comprueba que ninguna cuenta cambió.

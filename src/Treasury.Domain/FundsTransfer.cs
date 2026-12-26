@@ -17,6 +17,19 @@ public static class FundsTransfer
         ArgumentNullException.ThrowIfNull(target);
 
         // Primero todo lo que puede fallar, incluida la transacción del ledger. Recién después cambian los saldos.
+        // Que las dos cuentas puedan operar se pregunta antes que la moneda y el fx: un congelamiento se informa primero.
+        var sourceAllowed = source.CanDebit();
+        if (!sourceAllowed.IsSuccess)
+        {
+            return sourceAllowed.Error;
+        }
+
+        var targetAllowed = target.CanCredit();
+        if (!targetAllowed.IsSuccess)
+        {
+            return targetAllowed.Error;
+        }
+
         var canDebit = source.CanDebit(amount);
         if (!canDebit.IsSuccess)
         {

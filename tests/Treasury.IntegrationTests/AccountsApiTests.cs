@@ -16,11 +16,12 @@ public sealed class AccountsApiTests(PostgresFixture postgres) : IAsyncLifetime
 
     // Se compara el texto del JSON: al convertirlo a número se perdería la diferencia entre 10000.00 y 10000.0000.
     [Theory]
-    [InlineData("ACC-USD-1", """{"id":"ACC-USD-1","currency":"USD","balance":10000.00}""")]
-    [InlineData("ACC-USD-2", """{"id":"ACC-USD-2","currency":"USD","balance":500.00}""")]
-    [InlineData("ACC-ARS-1", """{"id":"ACC-ARS-1","currency":"ARS","balance":1000000.00}""")]
-    [InlineData("ACC-CLP-1", """{"id":"ACC-CLP-1","currency":"CLP","balance":0}""")]
-    public async Task Get_account_returns_the_seeded_balance_with_the_scale_of_its_currency(string id, string expectedJson)
+    [InlineData("ACC-USD-1", """{"id":"ACC-USD-1","currency":"USD","balance":10000.00,"status":"ACTIVE"}""")]
+    [InlineData("ACC-USD-2", """{"id":"ACC-USD-2","currency":"USD","balance":500.00,"status":"ACTIVE"}""")]
+    [InlineData("ACC-ARS-1", """{"id":"ACC-ARS-1","currency":"ARS","balance":1000000.00,"status":"ACTIVE"}""")]
+    [InlineData("ACC-CLP-1", """{"id":"ACC-CLP-1","currency":"CLP","balance":0,"status":"ACTIVE"}""")]
+    [InlineData("ACC-FROZEN", """{"id":"ACC-FROZEN","currency":"USD","balance":9999.00,"status":"FROZEN"}""")]
+    public async Task Get_account_reflects_balances_and_status(string id, string expectedJson)
     {
         using var client = _factory.CreateClient();
 

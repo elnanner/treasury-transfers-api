@@ -24,7 +24,7 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
     private const string OperationId = "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10";
 
     // Cada cuenta como id=saldo/versión.
-    private const string SeedBalances = "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-USD-1=10000.0000/0 ACC-USD-2=500.0000/0 " + Bridges;
+    private const string SeedBalances = "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-FROZEN=9999.0000/0 ACC-USD-1=10000.0000/0 ACC-USD-2=500.0000/0 " + Bridges;
 
     // Las puentes nunca cambian: su posición son sus asientos.
     private const string Bridges = "FX-BRIDGE-ARS=0.0000/0 FX-BRIDGE-CLP=0.0000/0 FX-BRIDGE-USD=0.0000/0";
@@ -72,7 +72,7 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         Assert.Contains("\"balance\":9900.00", await client.GetStringAsync("/accounts/ACC-USD-1"), StringComparison.Ordinal);
         Assert.Contains("\"balance\":600.00", await client.GetStringAsync("/accounts/ACC-USD-2"), StringComparison.Ordinal);
         Assert.Equal(
-            "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-USD-1=9900.0000/1 ACC-USD-2=600.0000/1 " + Bridges,
+            "ACC-ARS-1=1000000.0000/0 ACC-CLP-1=0.0000/0 ACC-FROZEN=9999.0000/0 ACC-USD-1=9900.0000/1 ACC-USD-2=600.0000/1 " + Bridges,
             await BalancesAsync());
         Assert.Equal(
             $"{OperationId} Completed ACC-USD-1 100.0000 USD ACC-USD-2 100.0000 USD 2026-05-28T13:00:00",
@@ -101,7 +101,7 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         var json = await response.Content.ReadAsStringAsync();
         Assert.Contains("\"amountDebited\":100.00,\"amountCredited\":100000.00,", json, StringComparison.Ordinal);
         Assert.Equal(
-            "ACC-ARS-1=1100000.0000/1 ACC-CLP-1=0.0000/0 ACC-USD-1=9900.0000/1 ACC-USD-2=500.0000/0 " + Bridges,
+            "ACC-ARS-1=1100000.0000/1 ACC-CLP-1=0.0000/0 ACC-FROZEN=9999.0000/0 ACC-USD-1=9900.0000/1 ACC-USD-2=500.0000/0 " + Bridges,
             await BalancesAsync());
         Assert.Equal("1000.000000", await ScalarAsync("SELECT fx_rate::text FROM ledger_transactions"));
         Assert.Equal(
@@ -174,6 +174,11 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
     [InlineData("ACC-USD-1", "NOPE", "USD", null, HttpStatusCode.NotFound, "ACCOUNT_NOT_FOUND")]
     [InlineData("", "ACC-USD-2", "USD", null, HttpStatusCode.BadRequest, "INVALID_ACCOUNT_ID")]
     [InlineData("ACC-USD-1", null, "USD", null, HttpStatusCode.BadRequest, "INVALID_ACCOUNT_ID")]
+    [InlineData("ACC-USD-1", "ACC-USD-1", "USD", null, HttpStatusCode.BadRequest, "SAME_ACCOUNT")]
+    [InlineData("ACC-FROZEN", "ACC-USD-2", "USD", null, HttpStatusCode.UnprocessableEntity, "ACCOUNT_FROZEN")]
+    [InlineData("ACC-USD-1", "ACC-FROZEN", "USD", null, HttpStatusCode.UnprocessableEntity, "ACCOUNT_FROZEN")]
+    // Sin fx y hacia la congelada: el congelamiento se informa primero, no FX_REQUIRED.
+    [InlineData("ACC-ARS-1", "ACC-FROZEN", "ARS", null, HttpStatusCode.UnprocessableEntity, "ACCOUNT_FROZEN")]
     public async Task Rejected_transfer_persists_nothing(
         string source, string? target, string currency, string? fx, HttpStatusCode status, string code)
     {

@@ -22,7 +22,9 @@ public sealed class GetAccountPipelineTests : IDisposable
         services.AddLogging(logging => logging.AddProvider(_logs));
         services.AddTreasury(new ConfigurationBuilder().Build());
         services.AddScoped<IAccountRepository>(_ =>
-            new FakeAccountRepository(new Account("ACC-USD-1", Money.Of(10000m, Currency.USD))));
+            new FakeAccountRepository(
+                new Account("ACC-USD-1", Money.Of(10000m, Currency.USD)),
+                new Account("ACC-FROZEN", Money.Of(9999m, Currency.USD), AccountStatus.Frozen)));
         services.AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork([]));
         _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
@@ -34,7 +36,7 @@ public sealed class GetAccountPipelineTests : IDisposable
     {
         var result = await SendAsync("ACC-USD-1");
 
-        Assert.Equal(new AccountDto("ACC-USD-1", "USD", 10000.00m), result.Value);
+        Assert.Equal(new AccountDto("ACC-USD-1", "USD", 10000.00m, "ACTIVE"), result.Value);
         var entry = Assert.Single(_logs.Entries, e => e.EventId.Id == 1000);
         Assert.Equal(LogLevel.Information, entry.Level);
         Assert.Contains("GetAccountQuery", entry.Message, StringComparison.Ordinal);
@@ -50,6 +52,14 @@ public sealed class GetAccountPipelineTests : IDisposable
         var entry = Assert.Single(_logs.Entries, e => e.EventId.Id == 1000);
         Assert.Equal(LogLevel.Information, entry.Level);
         Assert.Contains("ACCOUNT_NOT_FOUND", entry.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetAccountQuery_returns_account_or_not_found()
+    {
+        Assert.Equal("ACTIVE", (await SendAsync("ACC-USD-1")).Value.Status);
+        Assert.Equal(new AccountDto("ACC-FROZEN", "USD", 9999.00m, "FROZEN"), (await SendAsync("ACC-FROZEN")).Value);
+        Assert.Equal("ACCOUNT_NOT_FOUND", (await SendAsync("NOPE")).Error.Code);
     }
 
     [Fact]

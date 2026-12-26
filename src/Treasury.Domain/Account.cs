@@ -6,12 +6,13 @@ public sealed class Account
     // Se guarda solo el número: la moneda está una única vez en la cuenta y no puede contradecir a la del saldo.
     private decimal BalanceAmount { get; set; }
 
-    public Account(string id, Money balance)
+    public Account(string id, Money balance, AccountStatus status = AccountStatus.Active)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
 
         Id = id;
         Currency = balance.Currency;
+        Status = status;
         BalanceAmount = balance.Amount;
     }
 
@@ -43,16 +44,34 @@ public sealed class Account
 
     public AccountKind Kind { get; private set; }
 
+    public AccountStatus Status { get; private set; }
+
+    public bool IsActive => Status == AccountStatus.Active;
+
     public Money Balance => Money.Of(BalanceAmount, Currency);
 
     /// <summary>Cantidad de cambios que tuvo la cuenta.</summary>
     public long Version { get; private set; }
 
+    /// <summary>Si la cuenta puede ser origen de una transferencia, sea cual sea el monto.</summary>
+    public Result CanDebit() => EnsureActive();
+
     /// <summary>Única definición de cuándo se puede debitar. La usan <see cref="Debit"/> y <see cref="FundsTransfer"/>.</summary>
-    public Result CanDebit(Money amount) => OperatesIn(amount.Currency);
+    public Result CanDebit(Money amount)
+    {
+        var allowed = CanDebit();
+        return allowed.IsSuccess ? OperatesIn(amount.Currency) : allowed;
+    }
+
+    /// <summary>Si la cuenta puede ser destino de una transferencia, sea cual sea el monto.</summary>
+    public Result CanCredit() => EnsureActive();
 
     /// <summary>Única definición de cuándo se puede acreditar. La usan <see cref="Credit"/> y <see cref="FundsTransfer"/>.</summary>
-    public Result CanCredit(Money amount) => OperatesIn(amount.Currency);
+    public Result CanCredit(Money amount)
+    {
+        var allowed = CanCredit();
+        return allowed.IsSuccess ? OperatesIn(amount.Currency) : allowed;
+    }
 
     public Result Debit(Money amount)
     {
@@ -75,6 +94,8 @@ public sealed class Account
 
         return allowed;
     }
+
+    private Result EnsureActive() => IsActive ? Result.Success : Errors.AccountFrozen(Id);
 
     private Result OperatesIn(Currency currency) =>
         currency == Currency ? Result.Success : Errors.CurrencyMismatch(Id, Currency, currency);

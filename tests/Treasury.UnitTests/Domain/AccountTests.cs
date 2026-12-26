@@ -13,6 +13,22 @@ public class AccountTests
         Assert.Equal(Currency.USD, account.Currency);
         Assert.Equal(Money.Of(10000m, Currency.USD), account.Balance);
         Assert.Equal(0, account.Version);
+        Assert.Equal(AccountStatus.Active, account.Status);
+        Assert.True(account.IsActive);
+    }
+
+    [Fact]
+    public void Frozen_account_rejects_debit_and_credit_without_mutation()
+    {
+        var account = new Account("ACC-FROZEN", Money.Of(9999m, Currency.USD), AccountStatus.Frozen);
+        var dollars = Money.Of(100m, Currency.USD);
+
+        Result[] results =
+            [account.CanDebit(), account.CanDebit(dollars), account.Debit(dollars), account.CanCredit(), account.CanCredit(dollars), account.Credit(dollars)];
+
+        Assert.All(results, result => Assert.Equal(("ACCOUNT_FROZEN", ErrorKind.Unprocessable), (result.Error.Code, result.Error.Kind)));
+        Assert.Equal(Money.Of(9999m, Currency.USD), account.Balance);
+        Assert.Equal(0, account.Version);
     }
 
     [Theory]

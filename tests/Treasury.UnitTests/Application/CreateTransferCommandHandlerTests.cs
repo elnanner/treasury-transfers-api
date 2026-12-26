@@ -41,6 +41,34 @@ public class CreateTransferCommandHandlerTests
         Assert.Equal(Money.Of(500m, Currency.USD), _target.Balance);
     }
 
+    [Theory]
+    [InlineData("ACC-XXX", "ACC-USD-2")]
+    [InlineData("ACC-USD-1", "ACC-XXX")]
+    public async Task Unknown_accounts_return_not_found(string source, string target)
+    {
+        var result = await HandleAsync(source, target, "USD");
+
+        Assert.Equal(("ACCOUNT_NOT_FOUND", ErrorKind.NotFound), (result.Error.Code, result.Error.Kind));
+        Assert.Contains("ACC-XXX", result.Error.Message, StringComparison.Ordinal);
+        Assert.Empty(_ledger.Transactions);
+    }
+
+    [Theory]
+    [InlineData("ACC-FROZEN", "ACC-USD-2")]
+    [InlineData("ACC-USD-1", "ACC-FROZEN")]
+    public async Task Frozen_source_or_target_is_rejected_without_mutation(string source, string target)
+    {
+        var frozen = new Account("ACC-FROZEN", Money.Of(9999m, Currency.USD), AccountStatus.Frozen);
+
+        var result = await HandleAsync(source, target, "USD", null, [_source, _target, frozen]);
+
+        Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
+        Assert.Empty(_ledger.Transactions);
+        Assert.Equal(Money.Of(10000m, Currency.USD), _source.Balance);
+        Assert.Equal(Money.Of(500m, Currency.USD), _target.Balance);
+        Assert.Equal((Money.Of(9999m, Currency.USD), 0L), (frozen.Balance, frozen.Version));
+    }
+
     [Fact]
     public async Task Bridge_accounts_balance_is_never_mutated()
     {

@@ -161,3 +161,54 @@ Content-Type: application/json
   "amount": 100.00,
   "currency": "USD"
 }
+
+### Cuenta congelada: 200 con status FROZEN
+GET {{host}}/accounts/ACC-FROZEN
+
+### Hacia una cuenta congelada: 422 ACCOUNT_FROZEN
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a21",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-FROZEN",
+  "amount": 100.00,
+  "currency": "USD"
+}
+
+### Desde una cuenta congelada: 422 ACCOUNT_FROZEN
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a22",
+  "sourceAccountId": "ACC-FROZEN",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 100.00,
+  "currency": "USD"
+}
+
+### Pesos hacia la congelada y sin fx: 422 ACCOUNT_FROZEN, no FX_REQUIRED
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a23",
+  "sourceAccountId": "ACC-ARS-1",
+  "targetAccountId": "ACC-FROZEN",
+  "amount": 100.00,
+  "currency": "ARS"
+}
+
+### Misma cuenta como origen y destino: 400 SAME_ACCOUNT
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a24",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-1",
+  "amount": 100.00,
+  "currency": "USD"
+}

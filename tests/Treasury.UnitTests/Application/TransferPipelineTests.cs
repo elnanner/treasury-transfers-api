@@ -75,6 +75,18 @@ public sealed class TransferPipelineTests : IDisposable
     }
 
     [Theory]
+    [InlineData("ACC-USD-1")]
+    [InlineData("NOPE")] // se rechaza por la forma del pedido: ni siquiera se pregunta si existe
+    public async Task Same_source_and_target_is_rejected(string account)
+    {
+        var result = await SendAsync(account, account);
+
+        Assert.Equal(("SAME_ACCOUNT", ErrorKind.Validation), (result.Error.Code, result.Error.Kind));
+        Assert.Empty(_steps);
+        Assert.Equal(0, _accounts.Queries);
+    }
+
+    [Theory]
     [InlineData("0")]
     [InlineData("-1000")]
     [InlineData("950.1234567")] // 7 decimales: se guardan 6, así que se rechaza en vez de redondear
