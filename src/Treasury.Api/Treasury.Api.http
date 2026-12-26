@@ -1,4 +1,7 @@
+# Con docker compose:
 @host = http://localhost:8080
+# Con F5 o dotnet run: comentar la línea de arriba y descomentar esta.
+# @host = http://localhost:5080
 
 ### La API responde y llega a la base
 GET {{host}}/health

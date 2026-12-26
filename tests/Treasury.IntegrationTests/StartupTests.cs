@@ -23,18 +23,31 @@ public sealed class StartupTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task First_start_on_an_empty_database_logs_no_errors()
+    {
+        await using var factory = new TreasuryFactory(postgres.NewDatabase());
+        using var client = factory.CreateClient();
+
+        Assert.DoesNotContain(factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
     public async Task When_the_database_goes_away_ready_is_503_but_live_is_still_200()
     {
         var connectionString = postgres.NewDatabase();
         await using var factory = new TreasuryFactory(connectionString);
         using var client = factory.CreateClient();
-        await ExecuteOnServerAsync(connectionString, database => $"DROP DATABASE {database} WITH (FORCE)");
+        await PostgresFixture.DropDatabaseAsync(connectionString);
 
         using var ready = await client.GetAsync("/health/ready");
+        using var readyAgain = await client.GetAsync("/health/ready");
         using var live = await client.GetAsync("/health/live");
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.StatusCode);
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        // El healthcheck pregunta cada pocos segundos: se registra el cambio de estado, no cada consulta.
+        var warning = Assert.Single(factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+        Assert.Equal((LogLevel.Warning, 1010), (warning.Level, warning.EventId));
     }
 
     [Fact]
@@ -69,18 +82,8 @@ public sealed class StartupTests(PostgresFixture postgres)
 
         Assert.ThrowsAny<Exception>(() => factory.CreateClient());
 
-        Assert.Equal(4, factory.LoggedEvents.Count(e => e == (LogLevel.Warning, 1009)));
-        Assert.Single(factory.LoggedEvents, e => e == (LogLevel.Critical, 1008));
-    }
-
-    private static async Task ExecuteOnServerAsync(string connectionString, Func<string, string> sql)
-    {
-        var builder = new NpgsqlConnectionStringBuilder(connectionString);
-        var database = builder.Database!;
-        builder.Database = "postgres";
-        await using var connection = new NpgsqlConnection(builder.ConnectionString);
-        await connection.OpenAsync();
-        await using var command = new NpgsqlCommand(sql(database), connection);
-        await command.ExecuteNonQueryAsync();
+        Assert.Equal(4, factory.LoggedEvents.Count(e => e is { Level: LogLevel.Warning, EventId: 1009 }));
+        var failure = Assert.Single(factory.LoggedEvents, e => e.Level >= LogLevel.Error);
+        Assert.Equal((LogLevel.Critical, 1008), (failure.Level, failure.EventId));
     }
 }

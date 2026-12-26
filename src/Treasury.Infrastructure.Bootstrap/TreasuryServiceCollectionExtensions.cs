@@ -1,7 +1,9 @@
 using DispatchR.Extensions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Treasury.Application.Abstractions;
 using Treasury.Application.Behaviors;
 using Treasury.Infrastructure.Persistence;
@@ -30,11 +32,21 @@ public static class TreasuryServiceCollectionExtensions
     {
         // DbContext y repositorios son Scoped: cada pedido tiene los suyos y no comparte saldos leídos con otro.
         services.AddDbContext<TreasuryDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } connectionString
-                ? connectionString
-                : throw new InvalidOperationException($"Missing configuration 'ConnectionStrings:{ConnectionStringName}'.")));
+            options
+                .UseNpgsql(configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } connectionString
+                    ? connectionString
+                    : throw new InvalidOperationException($"Missing configuration 'ConnectionStrings:{ConnectionStringName}'."))
+                // EF registra estas fallas y además lanza la excepción, que se registra una sola vez donde se atiende:
+                // GlobalExceptionHandler en un pedido, TreasuryInitializer al arrancar. En Debug siguen disponibles.
+                // Sin esto, crear una base vacía muestra un Error por __EFMigrationsHistory, que todavía no existe.
+                .ConfigureWarnings(warnings => warnings.Log(
+                    (RelationalEventId.ConnectionError, LogLevel.Debug),
+                    (RelationalEventId.CommandError, LogLevel.Debug),
+                    (CoreEventId.QueryIterationFailed, LogLevel.Debug),
+                    (CoreEventId.SaveChangesFailed, LogLevel.Debug))));
         services.AddScoped<IAccountRepository, AccountRepository>();
 
+        services.AddSingleton<DatabaseAvailability>();
         services.AddHealthChecks()
             .AddCheck<DatabaseHealthCheck>("database", timeout: TimeSpan.FromSeconds(3));
 

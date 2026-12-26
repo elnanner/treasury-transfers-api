@@ -9,15 +9,17 @@ namespace Treasury.Application.Behaviors;
 
 /// <summary>
 /// Deja un span y un log por caso de uso, para que ningún handler lo repita. Un rechazo de negocio es Information.
-/// Las excepciones no se loguean acá: siguen su camino y las registra una sola vez quien las traduce a HTTP.
+/// Una excepción solo marca el span como fallido y sigue su camino: la registra GlobalExceptionHandler, en la API.
 /// </summary>
 /// <remarks>
 /// La forma <c>IPipelineBehavior&lt;TRequest, ValueTask&lt;TResponse&gt;&gt;</c> es obligatoria: con otra, DispatchR
-/// falla al registrar o ignora el behavior en silencio.
+/// falla al registrar o ignora el behavior en silencio. <c>where TResponse : IResult</c> evita convertir el resultado,
+/// que es un struct, en objeto en cada pedido, e impide arrancar si un caso de uso no devuelve <c>Result</c>.
 /// </remarks>
 public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFactory, TimeProvider timeProvider)
     : IPipelineBehavior<TRequest, ValueTask<TResponse>>
     where TRequest : class, IRequest<TRequest, ValueTask<TResponse>>
+    where TResponse : IResult
 {
     private readonly ILogger _logger = loggerFactory.CreateLogger("Treasury.Application.Requests");
 
@@ -40,7 +42,7 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
         {
             var response = await NextPipeline.Handle(request, cancellationToken);
 
-            var outcome = response is IResult { IsSuccess: false } failed ? failed.Error.Code : "Completed";
+            var outcome = response.IsSuccess ? "Completed" : response.Error.Code;
             activity?.SetTag(Telemetry.OutcomeTag, outcome);
             _logger.RequestHandled(requestName, outcome, timeProvider.GetElapsedTime(startedAt).TotalMilliseconds);
 

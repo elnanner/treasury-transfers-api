@@ -1,10 +1,13 @@
+# Lista de lo permitido: lo que no figura acá no llega a Docker, aunque se agregue después.
+*
+!.editorconfig
+!Directory.Build.props
+!Directory.Packages.props
+!src/
+!tests/
+
+# Salidas de compilación de esta máquina
 **/bin/
 **/obj/
 **/TestResults/
-.agente/
-.env
-.git/
-.vs/
-.vscode/
-docs/
-specs/
+**/*.user

@@ -1,4 +1,6 @@
 using System.Net;
+using System.Net.Http.Json;
+using Treasury.Api.Errors;
 
 namespace Treasury.IntegrationTests;
 
@@ -36,8 +38,9 @@ public sealed class AccountsApiTests(PostgresFixture postgres) : IAsyncLifetime
         using var response = await client.GetAsync("/accounts/NOPE");
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-        Assert.Equal(
-            """{"code":"ACCOUNT_NOT_FOUND","message":"Account 'NOPE' does not exist."}""",
-            (await response.Content.ReadAsStringAsync()).Replace("\\u0027", "'", StringComparison.Ordinal));
+        var error = await response.Content.ReadFromJsonAsync<ErrorBody>();
+        Assert.Equal("ACCOUNT_NOT_FOUND", error!.Code);
+        Assert.Equal("Account 'NOPE' does not exist.", error.Message);
+        Assert.Matches("^[0-9a-f]{32}$", error.TraceId);
     }
 }

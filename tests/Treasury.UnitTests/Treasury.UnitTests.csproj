@@ -13,6 +13,7 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Treasury.Api\Treasury.Api.csproj" />
     <ProjectReference Include="..\..\src\Treasury.Application\Treasury.Application.csproj" />
     <ProjectReference Include="..\..\src\Treasury.Domain\Treasury.Domain.csproj" />
     <ProjectReference Include="..\..\src\Treasury.Infrastructure.Bootstrap\Treasury.Infrastructure.Bootstrap.csproj" />

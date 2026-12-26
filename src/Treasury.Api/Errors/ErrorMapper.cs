@@ -7,7 +7,7 @@ namespace Treasury.Api.Errors;
 internal static class ErrorMapper
 {
     public static ObjectResult ToActionResult(this Error error) =>
-        new(new ErrorBody(error.Code, error.Message)) { StatusCode = ToStatusCode(error.Kind) };
+        new(ErrorBody.ForCurrentRequest(error.Code, error.Message)) { StatusCode = ToStatusCode(error.Kind) };
 
     private static int ToStatusCode(ErrorKind kind) => kind switch
     {

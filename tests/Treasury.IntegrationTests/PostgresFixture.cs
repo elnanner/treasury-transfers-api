@@ -15,6 +15,18 @@ public sealed class PostgresFixture : IAsyncLifetime
     /// <summary>Connection string a una base que todavía no existe: la crea la migración al arrancar la API.</summary>
     public string NewDatabase() =>
         new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = $"treasury_{Guid.NewGuid():N}" }.ConnectionString;
+
+    /// <summary>Simula una base que deja de estar mientras la API corre.</summary>
+    public static async Task DropDatabaseAsync(string connectionString)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        var database = builder.Database;
+        builder.Database = "postgres";
+        await using var connection = new NpgsqlConnection(builder.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand($"DROP DATABASE {database} WITH (FORCE)", connection);
+        await command.ExecuteNonQueryAsync();
+    }
 }
 
 [CollectionDefinition(Name)]

@@ -5,6 +5,9 @@
     <UserSecretsId>treasury-transfers-api</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Treasury.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Treasury.Application\Treasury.Application.csproj" />
     <ProjectReference Include="..\Treasury.Domain\Treasury.Domain.csproj" />
     <ProjectReference Include="..\Treasury.Infrastructure.Bootstrap\Treasury.Infrastructure.Bootstrap.csproj" />

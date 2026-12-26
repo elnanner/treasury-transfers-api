@@ -52,8 +52,10 @@ curl -i http://localhost:8080/accounts/NOPE
 ```
 
 ```json
-{"code":"ACCOUNT_NOT_FOUND","message":"Account 'NOPE' does not exist."}
+{"code":"ACCOUNT_NOT_FOUND","message":"Account 'NOPE' does not exist.","traceId":"cc32c494c16415d28133de3b2c64d080"}
 ```
+
+Todos los errores tienen esa forma. El `traceId` cambia en cada pedido y sirve para encontrarlo en los logs. Una falla inesperada responde `500` con el código `INTERNAL_ERROR`, sin detalles internos.
 
 Cuentas de ejemplo:
 
@@ -64,7 +66,7 @@ Cuentas de ejemplo:
 | `ACC-ARS-1` | ARS | 1000000.00 |
 | `ACC-CLP-1` | CLP | 0 |
 
-Los mismos pedidos están en [Treasury.Api.http](src/Treasury.Api/Treasury.Api.http), para ejecutarlos desde Visual Studio.
+Los mismos pedidos están en [Treasury.Api.http](src/Treasury.Api/Treasury.Api.http), para ejecutarlos desde Visual Studio. Apunta al puerto 8080 de Docker; el archivo indica qué línea cambiar si la API corre con F5.
 
 ## Apagar
 
@@ -96,6 +98,14 @@ API_PORT=8081
 ```
 
 Volvé a levantar y usá `http://localhost:8081` en los ejemplos.
+
+### La API aparece como `unhealthy`
+
+La API está corriendo pero no llega a la base. Vuelve sola a `healthy` cuando la base responde. Para levantarla:
+
+```bash
+docker compose up -d db
+```
 
 ### La API se cierra al arrancar
 
@@ -159,7 +169,7 @@ dotnet user-secrets set "ConnectionStrings:Treasury" "Host=localhost;Port=5433;D
 dotnet run --project src/Treasury.Api
 ```
 
-La API queda en `http://localhost:5080`. Las contraseñas por defecto del compose son solo para uso local.
+La API queda en `http://localhost:5080`, igual que con F5. Las contraseñas por defecto del compose son solo para uso local.
 
 ## Cómo está organizado
 
