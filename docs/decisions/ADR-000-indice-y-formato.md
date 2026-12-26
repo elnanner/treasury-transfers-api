@@ -21,3 +21,4 @@ El índice crece con cada decisión: cada ADR se agrega a esta tabla en el mismo
 | [ADR-013](ADR-013-reglas-en-el-dominio-y-orden-de-validacion.md) | Reglas en el dominio y orden de validación |
 | [ADR-014](ADR-014-reglas-del-tipo-de-cambio.md) | Cuándo se pide el `fx` y cómo se expresa |
 | [ADR-015](ADR-015-truncar-al-convertir.md) | El monto convertido se trunca |
+| [ADR-016](ADR-016-rechazar-la-entrada-invalida.md) | La entrada inválida se rechaza antes de tocar la base |

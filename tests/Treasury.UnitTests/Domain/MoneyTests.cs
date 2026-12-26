@@ -31,6 +31,47 @@ public class MoneyTests
         Assert.Throws<ArgumentException>(() => Money.Of(decimal.Parse(amount, CultureInfo.InvariantCulture), currency));
     }
 
+    [Theory]
+    [InlineData("10.005", "USD")]
+    [InlineData("0.001", "ARS")]
+    [InlineData("100.5", "CLP")]
+    public void Create_rejects_more_decimals_than_currency_allows(string amount, string code)
+    {
+        var money = Money.Create(Parse(amount), Currency.FromCode(code));
+
+        Assert.Equal("INVALID_AMOUNT", money.Error.Code);
+        Assert.Equal(ErrorKind.Validation, money.Error.Kind);
+    }
+
+    [Theory]
+    [InlineData("-0.01")]
+    [InlineData("-5")]
+    [InlineData("1000000000000.01")]
+    [InlineData("79228162514264337593543950335")] // decimal.MaxValue
+    public void Create_rejects_negative_and_overflowing_amounts(string amount)
+    {
+        Assert.Equal("INVALID_AMOUNT", Money.Create(Parse(amount), Currency.USD).Error.Code);
+        Assert.Equal("INVALID_AMOUNT", Money.CreatePositive(Parse(amount), Currency.USD).Error.Code);
+    }
+
+    [Theory]
+    [InlineData("0.01", "USD", "0.01")]
+    [InlineData("10.000", "USD", "10.00")] // ceros de más: es el mismo valor
+    [InlineData("1000000000000", "CLP", "1000000000000")] // el tope es inclusive
+    public void CreatePositive_accepts_values_the_currency_can_express(string amount, string code, string expected)
+    {
+        var money = Money.CreatePositive(Parse(amount), Currency.FromCode(code));
+
+        Assert.Equal(expected, money.Value.Amount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void Create_allows_zero_but_CreatePositive_does_not()
+    {
+        Assert.True(Money.Create(0m, Currency.USD).IsSuccess);
+        Assert.Equal("INVALID_AMOUNT", Money.CreatePositive(0m, Currency.USD).Error.Code);
+    }
+
     [Fact]
     public void Add_and_Subtract_work_and_reject_mixed_currencies()
     {

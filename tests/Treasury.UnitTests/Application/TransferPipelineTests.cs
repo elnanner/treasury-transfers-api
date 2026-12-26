@@ -88,6 +88,31 @@ public sealed class TransferPipelineTests : IDisposable
         Assert.Equal(0, _accounts.Queries);
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-5")]
+    [InlineData("1000000000000.01")]
+    public Task Non_positive_amount_is_invalid(string amount) =>
+        AssertRejectedWithoutQueriesAsync("INVALID_AMOUNT", amount: Parse(amount));
+
+    [Theory]
+    [InlineData("10.005", "USD")]
+    [InlineData("100.5", "CLP")]
+    public Task Too_many_decimals_for_currency_is_invalid_amount(string amount, string currency) =>
+        AssertRejectedWithoutQueriesAsync("INVALID_AMOUNT", amount: Parse(amount), currency: currency);
+
+    [Fact]
+    public async Task Unknown_currency_and_empty_operation_id_are_validation_errors()
+    {
+        await AssertRejectedWithoutQueriesAsync("INVALID_CURRENCY", currency: "usd");
+        await AssertRejectedWithoutQueriesAsync("INVALID_CURRENCY", currency: "EUR");
+        await AssertRejectedWithoutQueriesAsync("INVALID_CURRENCY", currency: "");
+        await AssertRejectedWithoutQueriesAsync("INVALID_OPERATION_ID", operationId: Guid.Empty);
+        // Con varios campos mal se informa uno solo, siempre en el mismo orden.
+        await AssertRejectedWithoutQueriesAsync("INVALID_OPERATION_ID", currency: "EUR", amount: -1m, operationId: Guid.Empty);
+        await AssertRejectedWithoutQueriesAsync("INVALID_CURRENCY", currency: "EUR", amount: -1m);
+    }
+
     [Fact]
     public async Task Failed_result_is_not_committed()
     {
@@ -155,12 +180,25 @@ public sealed class TransferPipelineTests : IDisposable
         Assert.DoesNotContain(_logs.Entries, e => e.Message.Contains("4321", StringComparison.Ordinal));
     }
 
+    private static decimal Parse(string value) => decimal.Parse(value, CultureInfo.InvariantCulture);
+
+    private async Task AssertRejectedWithoutQueriesAsync(
+        string code, string currency = "USD", decimal amount = 4321m, Guid? operationId = null)
+    {
+        var result = await SendAsync(currency: currency, amount: amount, operationId: operationId);
+
+        Assert.Equal(code, result.Error.Code);
+        Assert.Equal(ErrorKind.Validation, result.Error.Kind);
+        Assert.Empty(_steps);
+        Assert.Equal(0, _accounts.Queries);
+    }
+
     private int[] LoggedEvents() => [.. _logs.Entries.Select(e => e.EventId.Id).Where(id => id is >= 1000 and < 1100)];
 
-    private async Task<Result<TransferOutcome>> SendAsync(string source = "ACC-USD-1", string target = "ACC-USD-2", string currency = "USD", decimal? fx = null)
+    private async Task<Result<TransferOutcome>> SendAsync(string source = "ACC-USD-1", string target = "ACC-USD-2", string currency = "USD", decimal? fx = null, decimal amount = 4321m, Guid? operationId = null)
     {
         using var scope = _provider.CreateScope();
         return await scope.ServiceProvider.GetRequiredService<IMediator>()
-            .Send(new CreateTransferCommand(OperationId, source, target, 4321m, currency, fx), CancellationToken.None);
+            .Send(new CreateTransferCommand(operationId ?? OperationId, source, target, amount, currency, fx), CancellationToken.None);
     }
 }

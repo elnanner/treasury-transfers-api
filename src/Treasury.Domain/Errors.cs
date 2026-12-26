@@ -1,8 +1,24 @@
+using System.Globalization;
+
 namespace Treasury.Domain;
 
 /// <summary>Catálogo de errores de negocio.</summary>
 public static class Errors
 {
+    public static Error InvalidOperationId { get; } =
+        new("INVALID_OPERATION_ID", "operationId is required and cannot be an empty UUID.", ErrorKind.Validation);
+
+    public static Error InvalidCurrency { get; } =
+        new("INVALID_CURRENCY", "currency must be USD, ARS or CLP, in uppercase.", ErrorKind.Validation);
+
+    public static Error InvalidAmount(Currency currency, decimal max) =>
+        new(
+            "INVALID_AMOUNT",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"amount must be greater than zero, at most {max}, with at most {currency.Decimals} decimals for {currency}."),
+            ErrorKind.Validation);
+
     public static Error InvalidAccountId { get; } =
         new("INVALID_ACCOUNT_ID", "sourceAccountId and targetAccountId are required.", ErrorKind.Validation);
 

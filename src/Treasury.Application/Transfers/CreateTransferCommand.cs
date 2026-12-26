@@ -11,11 +11,28 @@ public sealed record CreateTransferCommand(
     // Se guardan 6 decimales: aceptar más haría que la base redondee y el ledger muestre un cambio que no se aplicó.
     private const int FxDecimals = 6;
 
+    /// <summary>Forma del pedido: todo lo que se sabe sin consultar la base. Informa el primer problema que encuentra.</summary>
     public Result Validate()
     {
+        if (OperationId == Guid.Empty)
+        {
+            return Errors.InvalidOperationId;
+        }
+
         if (string.IsNullOrWhiteSpace(SourceAccountId) || string.IsNullOrWhiteSpace(TargetAccountId))
         {
             return Errors.InvalidAccountId;
+        }
+
+        if (!Domain.Currency.TryParse(Currency, out var currency))
+        {
+            return Errors.InvalidCurrency;
+        }
+
+        var amount = Money.CreatePositive(Amount, currency);
+        if (!amount.IsSuccess)
+        {
+            return amount.Error;
         }
 
         return Fx is { } fx && (fx <= 0 || decimal.Round(fx, FxDecimals) != fx) ? Errors.InvalidFx : Result.Success;

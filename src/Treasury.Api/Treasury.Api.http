@@ -102,3 +102,62 @@ Content-Type: application/json
 
 ### Una cuenta puente no se puede consultar: 404 ACCOUNT_NOT_FOUND
 GET {{host}}/accounts/FX-BRIDGE-USD
+
+### Monto con decimales de más: 400 INVALID_AMOUNT
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a17",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 10.005,
+  "currency": "USD"
+}
+
+### Monto negativo: 400 INVALID_AMOUNT
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a18",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": -5,
+  "currency": "USD"
+}
+
+### Peso chileno con decimales: 400 INVALID_AMOUNT
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a19",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 100.5,
+  "currency": "CLP"
+}
+
+### Moneda en minúsculas: 400 INVALID_CURRENCY
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a20",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 100.00,
+  "currency": "usd"
+}
+
+### Sin operationId: 400 INVALID_OPERATION_ID
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 100.00,
+  "currency": "USD"
+}

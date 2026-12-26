@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -189,6 +190,37 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         Assert.DoesNotContain(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
     }
 
+    [Theory]
+    [InlineData("0", "USD", "INVALID_AMOUNT")]
+    [InlineData("-5", "USD", "INVALID_AMOUNT")]
+    [InlineData("10.005", "USD", "INVALID_AMOUNT")]
+    [InlineData("100.5", "CLP", "INVALID_AMOUNT")]
+    [InlineData("1000000000000.01", "USD", "INVALID_AMOUNT")]
+    [InlineData("100", "usd", "INVALID_CURRENCY")]
+    [InlineData("100", "EUR", "INVALID_CURRENCY")]
+    public async Task Invalid_amount_or_currency_is_400_and_persists_nothing(string amount, string currency, string code)
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(
+            client, currency: currency, amount: decimal.Parse(amount, CultureInfo.InvariantCulture));
+
+        await AssertBadRequestWithNothingPersistedAsync(response, code);
+    }
+
+    [Theory]
+    [InlineData("""{"sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100,"currency":"USD"}""")]
+    [InlineData("""{"operationId":"00000000-0000-0000-0000-000000000000","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100,"currency":"USD"}""")]
+    public async Task Missing_or_empty_operation_id_is_400_and_persists_nothing(string body)
+    {
+        using var client = _factory.CreateClient();
+        using var content = new StringContent(body, Encoding.UTF8, "application/json");
+
+        using var response = await client.PostAsync("/transfers", content);
+
+        await AssertBadRequestWithNothingPersistedAsync(response, "INVALID_OPERATION_ID");
+    }
+
     [Fact]
     public async Task When_the_commit_fails_nothing_is_persisted_and_the_failure_is_logged_once()
     {
@@ -232,6 +264,14 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         client.PostAsJsonAsync(
             "/transfers",
             new { operationId = OperationId, sourceAccountId = source, targetAccountId = target, amount, currency, fx });
+
+    private async Task AssertBadRequestWithNothingPersistedAsync(HttpResponseMessage response, string code)
+    {
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(code, (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+        await AssertNothingPersistedAsync();
+        Assert.DoesNotContain(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+    }
 
     private Task<object?> LedgerBalanceByCurrencyAsync() =>
         ScalarAsync("""

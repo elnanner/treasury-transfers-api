@@ -23,7 +23,7 @@ Aritmética exacta, y una columna que se puede leer y sumar directamente en SQL.
 - Un cliente JavaScript puede perder precisión al leer un número JSON muy grande.
 
 ## Mitigación
-La base rechaza el monto que no entra, y la transacción completa se deshace. Un tope de negocio, con su propio error, llega con la validación de montos ([HU-03](../../specs/HU-03.md)).
+La base rechaza el monto que no entra, y la transacción completa se deshace. Además, el monto que se pide tiene un tope de un billón con su propio error ([ADR-016](ADR-016-rechazar-la-entrada-invalida.md)); el resultado de una conversión todavía puede superar la columna ([HU-06](../../specs/HU-06.md)).
 
 ## Cuándo cambiaría
 - Con monedas de más de cuatro decimales, como las cripto, habría que ampliar la columna.

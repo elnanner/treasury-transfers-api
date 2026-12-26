@@ -101,9 +101,26 @@ Si se rechaza, no se mueve dinero:
 
 | Situación | HTTP | `code` |
 |---|---|---|
+| Falta `operationId` o es `00000000-0000-0000-0000-000000000000` | 400 | `INVALID_OPERATION_ID` |
 | Falta el id de una cuenta | 400 | `INVALID_ACCOUNT_ID` |
+| `currency` no es `USD`, `ARS` ni `CLP`, en mayúsculas | 400 | `INVALID_CURRENCY` |
+| `amount` cero, negativo, mayor que un billón o con más decimales que la moneda | 400 | `INVALID_AMOUNT` |
 | Una de las cuentas no existe | 404 | `ACCOUNT_NOT_FOUND` |
 | `currency` no es la moneda de la cuenta origen | 422 | `CURRENCY_MISMATCH` |
+
+Los decimales de más no se redondean: USD 10.005 se rechaza ([por qué](docs/decisions/ADR-016-rechazar-la-entrada-invalida.md)). USD y ARS admiten 2 decimales, y CLP ninguno.
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a17","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":10.005,"currency":"USD"}'
+```
+
+```json
+{"code":"INVALID_AMOUNT","message":"amount must be greater than zero, at most 1000000000000, with at most 2 decimals for USD.","traceId":"04ccfdef321bd7f9046e5a690b18bdb5"}
+```
+
+Estos pedidos mal formados se rechazan sin consultar la base. Con varios campos mal se informa el primero.
 
 ### Transferir entre monedas
 
@@ -209,14 +226,12 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 
 | Caso | Qué pasa hoy | Se resuelve en |
 |---|---|---|
-| Monto cero, negativo o con decimales de más; moneda desconocida | `500`, sin mover dinero | [HU-03](specs/HU-03.md) |
-| Falta `operationId` | Se acepta | [HU-03](specs/HU-03.md) |
 | Misma cuenta como origen y destino | `201`, y el saldo no cambia | [HU-04](specs/HU-04.md) |
 | Transferir más que el saldo | La cuenta queda en negativo | [HU-05](specs/HU-05.md) |
-| Conversión que da cero, o un `fx` tan grande que el resultado no entra en la base | `500`, sin mover dinero | [HU-06](specs/HU-06.md) |
+| Conversión que da cero, o cuyo resultado no entra en la base | `500`, sin mover dinero | [HU-06](specs/HU-06.md) |
 | Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |
 | Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal | [HU-09](specs/HU-09.md) |
-| JSON mal formado | `400` con otro formato de error | [HU-10](specs/HU-10.md) |
+| JSON mal formado, un campo de otro tipo (por ejemplo, `"operationId":""`) o un número fuera del rango de `decimal` (por ejemplo, `"amount":1e40`) | `400` con otro formato de error | [HU-10](specs/HU-10.md) |
 
 ## Apagar
 

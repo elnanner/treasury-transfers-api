@@ -5,6 +5,10 @@ namespace Treasury.Domain;
 /// <summary>Dinero = <see cref="decimal"/> + moneda. Nunca <c>double</c>: 0.1 + 0.2 no da 0.3 y en tesorería eso es un descuadre.</summary>
 public readonly record struct Money
 {
+    // Tope defensivo para lo que pide un cliente: lejos de cualquier operación real y del límite de las columnas.
+    // No limita los saldos, que se crean con Of.
+    private const decimal MaxAmount = 1_000_000_000_000m;
+
     private Money(decimal amount, Currency currency)
     {
         Amount = amount;
@@ -31,6 +35,27 @@ public readonly record struct Money
 
         // Sumar un cero con la escala de la moneda completa los decimales que falten: 100 pasa a ser 100.00.
         return new Money(rounded + new decimal(0, 0, 0, false, currency.Decimals), currency);
+    }
+
+    /// <summary>
+    /// Crea dinero a partir de un valor que manda un cliente: entre cero y un billón, con los decimales de la moneda.
+    /// Si trae de más se rechaza, no se redondea: no sabemos qué quiso pedir.
+    /// </summary>
+    public static Result<Money> Create(decimal amount, Currency currency)
+    {
+        ArgumentNullException.ThrowIfNull(currency);
+
+        return amount is >= 0 and <= MaxAmount && decimal.Round(amount, currency.Decimals) == amount
+            ? Of(amount, currency)
+            : Errors.InvalidAmount(currency, MaxAmount);
+    }
+
+    /// <summary>Como <see cref="Create"/>, pero además mayor que cero: lo que se puede transferir.</summary>
+    public static Result<Money> CreatePositive(decimal amount, Currency currency)
+    {
+        var money = Create(amount, currency);
+
+        return money.IsSuccess && money.Value.Amount == 0 ? Errors.InvalidAmount(currency, MaxAmount) : money;
     }
 
     public Money Add(Money other) => new(Amount + SameCurrency(other).Amount, Currency);
