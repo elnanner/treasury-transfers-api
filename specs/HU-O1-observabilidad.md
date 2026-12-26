@@ -7,7 +7,7 @@
 - `TraceId` en todos los logs; `operationId` como scope del logger y tag del span.
 - Trazas (ASP.NET Core, HttpClient, Npgsql y un span por comando) y métricas (`treasury.transfers`, `treasury.transfer.duration`, gauge de outbox) con OpenTelemetry.
 - Exportación OTLP **solo** por variables de entorno estándar (`http/protobuf`, temporalidad delta para Dynatrace); sin endpoint no se exporta nada y la app funciona igual. Sin tokens en el repo.
-- Visor local opcional (dashboard de Aspire) en un perfil de compose.
+- Visor local opcional (dashboard de Aspire) con un solo comando y sin editar `.env`; sin el visor, la API no intenta exportarle (ADR-005).
 - Domain no depende de logging; no se loguea lo mismo en el behavior y en el handler.
 
 ## Criterios de aceptación

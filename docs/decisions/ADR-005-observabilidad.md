@@ -15,21 +15,29 @@ Cuando alguien pregunta qué pasó con una operación, hay que poder seguirla de
 - `/health` no genera trazas: se llama cada pocos segundos y taparía las útiles.
 - **El healthcheck de Docker usa readiness** (`/health`, que consulta la base) y no `/health/live`: el estado del contenedor dice si la API puede atender pedidos, y Docker Compose no reinicia un contenedor por estar `unhealthy`. Se registra cuando la base deja de responder (1010, Warning) y cuando vuelve (1011), no cada consulta.
 
-El destino de referencia es Dynatrace, que acepta OTLP solo con `http/protobuf` y métricas delta. El ejemplo está en [.env.example](../../.env.example). No se probó contra una cuenta real. Sí contra el visor local de Aspire: una consulta de cuenta mostró una sola traza con el pedido HTTP, `GetAccountQuery` y la consulta a PostgreSQL.
+El destino de referencia es Dynatrace, que acepta OTLP solo con `http/protobuf` y métricas delta. El ejemplo está en [.env.example](../../.env.example). No se probó contra una cuenta real.
+
+**El visor local de Aspire se activa con [docker-compose.observability.yml](../../docker-compose.observability.yml),** que agrega el visor y, en el mismo archivo, le indica a la API adónde exportar. Uno no queda activo sin el otro.
+
+Se probó con Docker, sin archivo `.env`:
+- **Con el visor:** recibió logs, trazas y métricas. Una consulta de cuenta dejó una sola traza con el pedido HTTP, `GetAccountQuery` y la consulta a PostgreSQL.
+- **Sin el visor:** la API arrancó y respondió con el destino vacío. Un receptor puesto a propósito en su red, con el nombre del visor, no recibió nada en más de un minuto.
 
 ## Alternativas
 - **Serilog:** más destinos y formatos, pero otra dependencia para algo que la plataforma ya resuelve.
 - **Liveness en el healthcheck de Docker:** el contenedor seguiría `healthy` con la base caída y habría que consultar `/health` para enterarse.
+- **Perfil de Docker Compose para el visor:** un comando más corto, pero `--profile` enciende el contenedor sin cambiar las variables de la API, y el visor abre sin datos.
+- **Destino del visor fijo en la API:** sin el visor, exportaría a un host inexistente.
 - **Agente o SDK de un proveedor:** menos configuración, a cambio de atar el código a ese proveedor.
 
 ## Ganancia
 Cambiar de herramienta es cambiar variables de entorno.
 
 ## Costo
-Varios paquetes de OpenTelemetry, y variables que hay que conocer.
+Varios paquetes de OpenTelemetry, variables que hay que conocer y un comando más largo para levantar el visor.
 
 ## Mitigación
-Un visor local opcional, en el perfil `observability` de Docker Compose, permite ver el resultado sin cuenta ni token.
+El visor local permite ver el resultado sin cuenta, token ni configuración.
 
 ## Cuándo cambiaría
 - En un orquestador que reinicia contenedores, como Kubernetes, `/health/live` iría en la prueba de liveness y `/health/ready` en la de readiness: reiniciar la API no arregla la base.

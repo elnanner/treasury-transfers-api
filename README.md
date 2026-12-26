@@ -141,23 +141,21 @@ dotnet test --filter "Category!=Integration"
 
 ## Ver logs y trazas (opcional)
 
-Agregá esta línea al archivo `.env`:
-
-```
-OTEL_EXPORTER_OTLP_ENDPOINT=http://aspire-dashboard:18890
-```
+Levanta la API, la base y un visor web, sin configurar nada:
 
 ```bash
-docker compose --profile observability up --build
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
 ```
 
-Hacé alguna consulta y abrí <http://localhost:18888>. Para apagar todo, incluido el visor:
+Consultá una cuenta y abrí <http://localhost:18888>. En **Traces**, la consulta aparece a los pocos segundos.
+
+Para apagar todo, incluido el visor:
 
 ```bash
-docker compose --profile observability down
+docker compose -f docker-compose.yml -f docker-compose.observability.yml down
 ```
 
-El resto de las opciones está en [.env.example](.env.example).
+Con el `docker compose up --build` de siempre no hay visor y la API no exporta telemetría. Para usar otro puerto o enviarla a un destino externo, mirá [.env.example](.env.example).
 
 ## Desarrollo
 
