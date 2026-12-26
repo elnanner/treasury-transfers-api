@@ -385,6 +385,12 @@ Para omitir los de integración:
 dotnet test --filter "Category!=Integration"
 ```
 
+Entre los unitarios hay **tests de propiedades** del dinero ([CsCheck](https://github.com/AnthonyLloyd/CsCheck)): en lugar de unos pocos ejemplos, generan miles de montos y tipos de cambio y comprueban reglas como "nunca se acredita más que `amount × fx`" o "una transferencia rechazada no cambia ningún saldo". Los casos salen de una semilla fija, así que son los mismos en cada corrida. Para correr solo estos:
+
+```bash
+dotnet test --filter "FullyQualifiedName~Properties"
+```
+
 ## Ver logs y trazas (opcional)
 
 Levanta la API, la base y un visor web, sin configurar nada:

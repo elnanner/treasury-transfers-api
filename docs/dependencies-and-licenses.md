@@ -18,6 +18,7 @@ Antes de agregar un paquete se revisa su licencia y se anota acá. Nada comercia
 | Paquete | Versión | Licencia |
 |---|---|---|
 | xunit | 2.9.3 | Apache-2.0 |
+| CsCheck | 5.0.2 | Apache-2.0 |
 | xunit.runner.visualstudio | 4.0.2 | Apache-2.0 |
 | Microsoft.NET.Test.Sdk | 18.13.0 | MIT |
 | Microsoft.AspNetCore.Mvc.Testing | 10.0.16 | MIT |
