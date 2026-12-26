@@ -1,0 +1,46 @@
+using System.Globalization;
+using Treasury.Domain;
+
+namespace Treasury.UnitTests.Domain;
+
+public class MoneyTests
+{
+    [Theory]
+    [InlineData("100", "USD", "100.00")]
+    [InlineData("10000.0000", "USD", "10000.00")] // así vuelve de una columna numeric(19,4)
+    [InlineData("0.01", "ARS", "0.01")]
+    [InlineData("1000.0000", "CLP", "1000")]
+    [InlineData("0", "CLP", "0")]
+    public void Of_normalizes_scale_to_currency(string amount, string code, string expected)
+    {
+        Assert.True(Currency.TryParse(code, out var currency));
+
+        var money = Money.Of(decimal.Parse(amount, CultureInfo.InvariantCulture), currency);
+
+        // Se compara el texto: 100 y 100.00 son iguales como decimal, pero se serializan distinto.
+        Assert.Equal(expected, money.Amount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData("10.005", "USD")]
+    [InlineData("100.5", "CLP")]
+    public void Of_throws_instead_of_silently_truncating(string amount, string code)
+    {
+        Assert.True(Currency.TryParse(code, out var currency));
+
+        Assert.Throws<ArgumentException>(() => Money.Of(decimal.Parse(amount, CultureInfo.InvariantCulture), currency));
+    }
+
+    [Fact]
+    public void Currency_TryParse_accepts_only_exact_uppercase_known_codes()
+    {
+        Assert.True(Currency.TryParse("USD", out var usd));
+        Assert.Equal(2, usd.Decimals);
+        Assert.True(Currency.TryParse("CLP", out var clp));
+        Assert.Equal(0, clp.Decimals);
+        Assert.False(Currency.TryParse("usd", out _));
+        Assert.False(Currency.TryParse("EUR", out _));
+        Assert.False(Currency.TryParse("", out _));
+        Assert.False(Currency.TryParse(null, out _));
+    }
+}

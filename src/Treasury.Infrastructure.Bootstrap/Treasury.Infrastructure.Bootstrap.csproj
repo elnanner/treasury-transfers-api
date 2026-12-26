@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <!-- PrivateAssets="compile": la API los recibe para ejecutar, pero no puede compilar contra ellos. -->
+  <ItemGroup>
+    <PackageReference Include="DispatchR.Mediator" PrivateAssets="compile;contentfiles;analyzers;build" />
+    <PackageReference Include="Npgsql.OpenTelemetry" PrivateAssets="compile;contentfiles;analyzers;build" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" PrivateAssets="compile;contentfiles;analyzers;build" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" PrivateAssets="compile;contentfiles;analyzers;build" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" PrivateAssets="compile;contentfiles;analyzers;build" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" PrivateAssets="compile;contentfiles;analyzers;build" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Treasury.Application\Treasury.Application.csproj" />
+    <!-- Igual acá: quien use Bootstrap no ve Infrastructure. "all" no sirve: EF Core y Npgsql no llegarían a la salida. -->
+    <ProjectReference Include="..\Treasury.Infrastructure\Treasury.Infrastructure.csproj" PrivateAssets="compile;contentfiles;analyzers;build" />
+  </ItemGroup>
+</Project>

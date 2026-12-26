@@ -1,0 +1,10 @@
+@host = http://localhost:8080
+
+### La API responde y llega a la base
+GET {{host}}/health
+
+### Cuenta del seed: 200 con balance 10000.00
+GET {{host}}/accounts/ACC-USD-1
+
+### Cuenta inexistente: 404 ACCOUNT_NOT_FOUND
+GET {{host}}/accounts/NOPE

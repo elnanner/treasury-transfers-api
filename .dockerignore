@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/TestResults/
+.agente/
+.env
+.git/
+.vs/
+.vscode/
+docs/
+specs/

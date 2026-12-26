@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <!-- Refuerza el PrivateAssets de Bootstrap: la API solo ve los proyectos que nombra acá. -->
+    <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
+    <UserSecretsId>treasury-transfers-api</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Treasury.Application\Treasury.Application.csproj" />
+    <ProjectReference Include="..\Treasury.Domain\Treasury.Domain.csproj" />
+    <ProjectReference Include="..\Treasury.Infrastructure.Bootstrap\Treasury.Infrastructure.Bootstrap.csproj" />
+  </ItemGroup>
+</Project>

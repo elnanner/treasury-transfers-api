@@ -6,3 +6,9 @@ El índice crece con cada decisión: cada ADR se agrega a esta tabla en el mismo
 
 | ADR | Tema |
 |---|---|
+| [ADR-001](ADR-001-postgresql-con-ef-core.md) | PostgreSQL con EF Core en vez de un repositorio en memoria |
+| [ADR-002](ADR-002-capas-y-bootstrap.md) | Capas y Bootstrap como único composition root |
+| [ADR-003](ADR-003-ciclos-de-vida-di.md) | Ciclos de vida en la inyección de dependencias |
+| [ADR-004](ADR-004-mediador-dispatchr.md) | Mediador DispatchR con behaviors |
+| [ADR-005](ADR-005-observabilidad.md) | Observabilidad con ILogger y OpenTelemetry |
+| [ADR-006](ADR-006-tests-de-arquitectura.md) | Tests de arquitectura |

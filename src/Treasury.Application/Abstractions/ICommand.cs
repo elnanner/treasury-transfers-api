@@ -1,0 +1,10 @@
+namespace Treasury.Application.Abstractions;
+
+/// <summary>
+/// Marca los casos de uso que cambian estado. El <see cref="OperationId"/> lo elige el cliente y permite seguir la
+/// operación en logs y trazas.
+/// </summary>
+public interface ICommand
+{
+    Guid OperationId { get; }
+}

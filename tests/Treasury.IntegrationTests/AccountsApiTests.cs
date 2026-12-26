@@ -1,0 +1,43 @@
+using System.Net;
+
+namespace Treasury.IntegrationTests;
+
+[Collection(PostgresCollection.Name)]
+[Trait("Category", "Integration")]
+public sealed class AccountsApiTests(PostgresFixture postgres) : IAsyncLifetime
+{
+    private readonly TreasuryFactory _factory = new(postgres.NewDatabase());
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _factory.DisposeAsync().AsTask();
+
+    // Se compara el texto del JSON: al convertirlo a número se perdería la diferencia entre 10000.00 y 10000.0000.
+    [Theory]
+    [InlineData("ACC-USD-1", """{"id":"ACC-USD-1","currency":"USD","balance":10000.00}""")]
+    [InlineData("ACC-USD-2", """{"id":"ACC-USD-2","currency":"USD","balance":500.00}""")]
+    [InlineData("ACC-ARS-1", """{"id":"ACC-ARS-1","currency":"ARS","balance":1000000.00}""")]
+    [InlineData("ACC-CLP-1", """{"id":"ACC-CLP-1","currency":"CLP","balance":0}""")]
+    public async Task Get_account_returns_the_seeded_balance_with_the_scale_of_its_currency(string id, string expectedJson)
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await client.GetAsync($"/accounts/{id}");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(expectedJson, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Get_unknown_account_is_404_with_error_body()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await client.GetAsync("/accounts/NOPE");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(
+            """{"code":"ACCOUNT_NOT_FOUND","message":"Account 'NOPE' does not exist."}""",
+            (await response.Content.ReadAsStringAsync()).Replace("\\u0027", "'", StringComparison.Ordinal));
+    }
+}

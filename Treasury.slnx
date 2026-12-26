@@ -1,4 +1,14 @@
 <Solution>
-  <Folder Name="/src/" />
-  <Folder Name="/tests/" />
+  <Folder Name="/src/">
+    <Project Path="src/Treasury.Api/Treasury.Api.csproj" />
+    <Project Path="src/Treasury.Application/Treasury.Application.csproj" />
+    <Project Path="src/Treasury.Domain/Treasury.Domain.csproj" />
+    <Project Path="src/Treasury.Infrastructure/Treasury.Infrastructure.csproj" />
+    <Project Path="src/Treasury.Infrastructure.Bootstrap/Treasury.Infrastructure.Bootstrap.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Treasury.ArchitectureTests/Treasury.ArchitectureTests.csproj" />
+    <Project Path="tests/Treasury.IntegrationTests/Treasury.IntegrationTests.csproj" />
+    <Project Path="tests/Treasury.UnitTests/Treasury.UnitTests.csproj" />
+  </Folder>
 </Solution>

@@ -3,7 +3,7 @@
 **Como** equipo de operaciones **quiero** investigar cualquier transferencia con un `operationId` **para** saber dónde mirar cuando algo falla, y poder verlo en una herramienta como Dynatrace.
 
 ## Reglas
-- Logs con `ILogger` y `[LoggerMessage]` (EventId fijos), sin Serilog; un rechazo de negocio es Information, no Error. No se loguean credenciales, cuerpos ni montos.
+- Logs con `ILogger` y `[LoggerMessage]` (EventId fijos), sin Serilog; un rechazo de negocio es Information, no Error. No se loguean credenciales, cuerpos ni montos (ADR-005).
 - `TraceId` en todos los logs; `operationId` como scope del logger y tag del span.
 - Trazas (ASP.NET Core, HttpClient, Npgsql y un span por comando) y métricas (`treasury.transfers`, `treasury.transfer.duration`, gauge de outbox) con OpenTelemetry.
 - Exportación OTLP **solo** por variables de entorno estándar (`http/protobuf`, temporalidad delta para Dynatrace); sin endpoint no se exporta nada y la app funciona igual. Sin tokens en el repo.

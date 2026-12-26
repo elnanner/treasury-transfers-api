@@ -1,0 +1,46 @@
+name: treasury
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-admin-only}
+      APP_DB_USER: ${APP_DB_USER:-treasury_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-local-app-only}
+    volumes:
+      - treasury-data:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      # Por TCP: mientras corre el script inicial, PostgreSQL solo atiende por socket y todavía no está listo.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$APP_DB_USER\" -d treasury"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: .
+    ports:
+      - "${API_PORT:-8080}:8080"
+    environment:
+      ConnectionStrings__Treasury: "Host=db;Database=treasury;Username=${APP_DB_USER:-treasury_app};Password=${APP_DB_PASSWORD:-local-app-only}"
+      # Sin endpoint no se exporta telemetría. Ver .env.example.
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
+      OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE: ${OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE:-cumulative}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Visor local de logs, trazas y métricas. Apagado salvo que se pida: --profile observability
+  aspire-dashboard:
+    image: mcr.microsoft.com/aspire/dashboard:17
+    profiles: ["observability"]
+    ports:
+      # Solo desde esta máquina: el visor corre sin login.
+      - "127.0.0.1:${DASHBOARD_PORT:-18888}:18888"
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+
+volumes:
+  treasury-data:

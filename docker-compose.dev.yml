@@ -1,0 +1,5 @@
+# Para correr la API desde el IDE: publica la base en esta máquina. Uso en el README, "Desarrollo".
+services:
+  db:
+    ports:
+      - "127.0.0.1:${DB_PORT:-5433}:5432"
