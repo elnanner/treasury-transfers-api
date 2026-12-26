@@ -11,6 +11,8 @@ Antes de agregar un paquete se revisa su licencia y se anota acá. Nada comercia
 | Npgsql.EntityFrameworkCore.PostgreSQL | 10.0.4 | PostgreSQL (permisiva) | EF Core sobre PostgreSQL |
 | Npgsql.OpenTelemetry | 10.0.4 | PostgreSQL (permisiva) | Trazas de la base |
 | Microsoft.Extensions.Logging.Abstractions | 10.0.16 | MIT | `ILogger` |
+| Microsoft.AspNetCore.OpenApi | 10.0.16 | MIT | Documento OpenAPI |
+| Scalar.AspNetCore | 3.6.0 | MIT | Interfaz del documento, solo en Development |
 | OpenTelemetry.Extensions.Hosting, .Exporter.OpenTelemetryProtocol, .Instrumentation.AspNetCore, .Instrumentation.Http | 1.22.0 | Apache-2.0 | Trazas, métricas y logs |
 
 ## Solo en tests

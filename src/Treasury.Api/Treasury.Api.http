@@ -275,3 +275,24 @@ Content-Type: application/json
   "currency": "USD",
   "fx": 20000000000
 }
+
+### JSON cortado: 400 INVALID_REQUEST
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+
+### Método no permitido: 405 METHOD_NOT_ALLOWED, con Allow: POST
+GET {{host}}/transfers
+
+### Ruta inexistente: 404 ROUTE_NOT_FOUND
+GET {{host}}/nada
+
+### Cuerpo que no es JSON: 415 UNSUPPORTED_MEDIA_TYPE
+POST {{host}}/transfers
+Content-Type: text/plain
+
+hola
+
+### Documento OpenAPI
+GET {{host}}/openapi/v1.json

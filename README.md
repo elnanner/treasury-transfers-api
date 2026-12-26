@@ -55,7 +55,7 @@ curl -i http://localhost:8080/accounts/NOPE
 {"code":"ACCOUNT_NOT_FOUND","message":"Account 'NOPE' does not exist.","traceId":"cc32c494c16415d28133de3b2c64d080"}
 ```
 
-Todos los errores tienen esa forma. El `traceId` cambia en cada pedido y sirve para encontrarlo en los logs. Una falla inesperada responde `500` con el código `INTERNAL_ERROR`, sin detalles internos.
+Todos los errores tienen esa forma ([catálogo](#errores)). El `traceId` cambia en cada pedido y sirve para encontrarlo en los logs.
 
 Cuentas de ejemplo:
 
@@ -104,7 +104,7 @@ Si se rechaza, no se mueve dinero:
 
 | Situación | HTTP | `code` |
 |---|---|---|
-| Falta `operationId` o es `00000000-0000-0000-0000-000000000000` | 400 | `INVALID_OPERATION_ID` |
+| Falta `operationId`, es `null` o es `00000000-0000-0000-0000-000000000000` | 400 | `INVALID_OPERATION_ID` |
 | Falta el id de una cuenta | 400 | `INVALID_ACCOUNT_ID` |
 | El origen y el destino son la misma cuenta | 400 | `SAME_ACCOUNT` |
 | `currency` no es `USD`, `ARS` ni `CLP`, en mayúsculas | 400 | `INVALID_CURRENCY` |
@@ -298,6 +298,48 @@ docker compose exec db psql -U treasury_app -d treasury -c "SELECT currency, SUM
 
 La suma de los asientos de cada cuenta puente es la posición de cambio: después de estos ejemplos, `FX-BRIDGE-USD` suma +101 (dólares comprados), `FX-BRIDGE-ARS` −100000 y `FX-BRIDGE-CLP` −950 (pesos entregados).
 
+### Errores
+
+Todo error responde `{ "code", "message", "traceId" }`. Programá contra `code`, que no cambia; `message` es para personas y puede cambiar ([por qué](docs/decisions/ADR-018-contrato-de-errores.md)).
+
+| HTTP | Qué significa | `code` |
+|---|---|---|
+| 400 | El pedido está mal armado | `INVALID_REQUEST`, `INVALID_OPERATION_ID`, `INVALID_ACCOUNT_ID`, `SAME_ACCOUNT`, `INVALID_CURRENCY`, `INVALID_AMOUNT`, `FX_REQUIRED`, `FX_NOT_ALLOWED`, `INVALID_FX` |
+| 404 | No existe | `ACCOUNT_NOT_FOUND`, `ROUTE_NOT_FOUND` |
+| 405 | La ruta no admite ese método (mirá el header `Allow`) | `METHOD_NOT_ALLOWED` |
+| 413 | El cuerpo supera el límite del servidor (unos 30 MB) | `PAYLOAD_TOO_LARGE` |
+| 415 | El cuerpo no se envió como `application/json` | `UNSUPPORTED_MEDIA_TYPE` |
+| 422 | El pedido está bien, pero las cuentas no lo permiten | `ACCOUNT_FROZEN`, `CURRENCY_MISMATCH`, `AMOUNT_TOO_SMALL`, `INSUFFICIENT_FUNDS` |
+| 500 | Falla de la API, sin detalles internos | `INTERNAL_ERROR` |
+
+`INVALID_REQUEST` significa que el cuerpo no se pudo leer: está vacío, no es JSON válido, o un campo tiene un tipo inválido o un número fuera de rango. Un campo ausente o en `null` responde con el código de ese campo. `amount` y `fx` se aceptan como número o como texto (`"100.00"`), con punto decimal.
+
+Un JSON cortado:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers -H "Content-Type: application/json" -d '{'
+```
+
+```json
+{"code":"INVALID_REQUEST","message":"The request could not be read: the body is missing, is not valid JSON, or has a field with the wrong type or out of range.","traceId":"a27d9afc2ece067d2e81991f7f030ffc"}
+```
+
+Un método que la ruta no admite responde `405` con `Allow: POST`:
+
+```bash
+curl -i http://localhost:8080/transfers
+```
+
+```json
+{"code":"METHOD_NOT_ALLOWED","message":"This path does not accept the HTTP method. See the Allow header.","traceId":"39f86df43829cfc99ee9bfab6d6b6e0b"}
+```
+
+`/health` no usa este formato: responde `Healthy` o `Unhealthy` en texto.
+
+### Documentación de la API
+
+El documento OpenAPI está en <http://localhost:8080/openapi/v1.json>, con los códigos de error de cada respuesta y un pedido de ejemplo. La interfaz para explorarlo (Scalar) solo existe en Development: con la API local ([Desarrollo](#desarrollo)), en <http://localhost:5080/scalar/v1>.
+
 ### Pedidos listos para usar
 
 Los mismos pedidos están en [Treasury.Api.http](src/Treasury.Api/Treasury.Api.http), para ejecutarlos desde Visual Studio. Apunta al puerto 8080 de Docker; el archivo indica qué línea cambiar si la API corre con F5.
@@ -310,7 +352,6 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 |---|---|---|
 | Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |
 | Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal, y una cuenta puede entregar más de lo que tenía: dos pedidos a la vez por todo el saldo se aceptan los dos | [HU-09](specs/HU-09.md) |
-| JSON mal formado, un campo de otro tipo (por ejemplo, `"operationId":""`) o un número fuera del rango de `decimal` (por ejemplo, `"amount":1e40`) | `400` con otro formato de error | [HU-10](specs/HU-10.md) |
 
 ## Apagar
 

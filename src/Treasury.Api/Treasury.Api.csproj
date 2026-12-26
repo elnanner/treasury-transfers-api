@@ -8,6 +8,10 @@
     <InternalsVisibleTo Include="Treasury.UnitTests" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Treasury.Application\Treasury.Application.csproj" />
     <ProjectReference Include="..\Treasury.Domain\Treasury.Domain.csproj" />
     <ProjectReference Include="..\Treasury.Infrastructure.Bootstrap\Treasury.Infrastructure.Bootstrap.csproj" />
