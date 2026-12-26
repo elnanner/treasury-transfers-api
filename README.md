@@ -192,7 +192,9 @@ El `fx` aplicado queda guardado en el ledger. Errores propios de la conversión,
 |---|---|---|
 | Monedas distintas y falta `fx` | 400 | `FX_REQUIRED` |
 | Misma moneda y se envía `fx` | 400 | `FX_NOT_ALLOWED` |
-| `fx` cero, negativo o con más de 6 decimales | 400 | `INVALID_FX` |
+| `fx` cero, negativo, de un billón (1e12) o más, o con más de 6 decimales | 400 | `INVALID_FX` |
+| El monto convertido supera un billón | 400 | `INVALID_AMOUNT` |
+| El monto convertido trunca a cero | 422 | `AMOUNT_TOO_SMALL` |
 | El origen o el destino es una cuenta puente | 404 | `ACCOUNT_NOT_FOUND` |
 
 Por ejemplo, el mismo pedido a pesos sin `fx`:
@@ -205,6 +207,42 @@ curl -i -X POST http://localhost:8080/transfers \
 
 ```json
 {"code":"FX_REQUIRED","message":"fx is required to transfer from USD to ARS.","traceId":"da4a07a19a9a6f247c60fae373882d05"}
+```
+
+No se debita nada a cambio de cero. USD 0.01 a 0.5 son 0.005 pesos chilenos, que truncan a 0:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a27","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-CLP-1","amount":0.01,"currency":"USD","fx":0.5}'
+```
+
+```json
+{"code":"AMOUNT_TOO_SMALL","message":"The converted amount is less than the smallest unit of CLP.","traceId":"36351de2c9090f4a9b6870893b45a538"}
+```
+
+Un `fx` absurdo es un error del pedido, no una falla de la API:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a28","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-ARS-1","amount":100.00,"currency":"USD","fx":5e27}'
+```
+
+```json
+{"code":"INVALID_FX","message":"fx must be greater than zero and less than 1000000000000, with at most 6 decimals.","traceId":"48dd73535f7f440a981273d423a4fd5b"}
+```
+
+El mismo límite de un billón vale para el resultado ([por qué](docs/decisions/ADR-015-truncar-al-convertir.md)). USD 100.00 a 20000000000 serían ARS 2000000000000.00:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a29","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-ARS-1","amount":100.00,"currency":"USD","fx":20000000000}'
+```
+
+```json
+{"code":"INVALID_AMOUNT","message":"The converted amount (amount times fx) must be at most 1000000000000 ARS.","traceId":"3656a78433150985b9cb16f7a9b0476e"}
 ```
 
 ### Origen del fx
@@ -270,7 +308,6 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 
 | Caso | Qué pasa hoy | Se resuelve en |
 |---|---|---|
-| Conversión que da cero, o cuyo resultado no entra en la base | `500`, sin mover dinero | [HU-06](specs/HU-06.md) |
 | Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |
 | Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal, y una cuenta puede entregar más de lo que tenía: dos pedidos a la vez por todo el saldo se aceptan los dos | [HU-09](specs/HU-09.md) |
 | JSON mal formado, un campo de otro tipo (por ejemplo, `"operationId":""`) o un número fuera del rango de `decimal` (por ejemplo, `"amount":1e40`) | `400` con otro formato de error | [HU-10](specs/HU-10.md) |

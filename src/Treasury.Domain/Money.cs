@@ -5,8 +5,8 @@ namespace Treasury.Domain;
 /// <summary>Dinero = <see cref="decimal"/> + moneda. Nunca <c>double</c>: 0.1 + 0.2 no da 0.3 y en tesorería eso es un descuadre.</summary>
 public readonly record struct Money
 {
-    // Tope defensivo para lo que pide un cliente: lejos de cualquier operación real y del límite de las columnas.
-    // No limita los saldos, que se crean con Of.
+    // Tope defensivo para lo que pide un cliente y para lo que resulta de una conversión: lejos de cualquier operación
+    // real y del límite de las columnas. No limita los saldos, que se crean con Of.
     private const decimal MaxAmount = 1_000_000_000_000m;
 
     private Money(decimal amount, Currency currency)
@@ -66,14 +66,32 @@ public readonly record struct Money
 
     /// <summary>
     /// Convierte a otra moneda: <paramref name="fxRate"/> son unidades de destino por 1 de origen. Trunca hacia cero a
-    /// los decimales del destino, así nunca se acredita más que el valor exacto. El resultado puede ser cero.
+    /// los decimales del destino, así nunca se acredita más que el valor exacto. Se rechaza un resultado que trunca a
+    /// cero (<c>AMOUNT_TOO_SMALL</c>) o que supera el tope de un monto (<c>INVALID_AMOUNT</c>).
     /// </summary>
-    public Money ConvertTo(Currency target, decimal fxRate)
+    public Result<Money> ConvertTo(Currency target, decimal fxRate)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(fxRate);
 
-        return Of(decimal.Round(Amount * fxRate, target.Decimals, MidpointRounding.ToZero), target);
+        decimal converted;
+        try
+        {
+            converted = decimal.Round(Amount * fxRate, target.Decimals, MidpointRounding.ToZero);
+        }
+        catch (OverflowException)
+        {
+            // El producto no entra ni en decimal: con más razón supera el tope.
+            return Errors.InvalidConvertedAmount(target, MaxAmount);
+        }
+
+        // Debitar sin acreditar nada sería quedarse con la plata del cliente.
+        if (converted <= 0)
+        {
+            return Errors.AmountTooSmall(target);
+        }
+
+        return converted <= MaxAmount ? Of(converted, target) : Errors.InvalidConvertedAmount(target, MaxAmount);
     }
 
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Amount} {Currency}");

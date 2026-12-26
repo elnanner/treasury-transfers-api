@@ -116,16 +116,38 @@ public class FundsTransferTests
     }
 
     [Fact]
-    public void Converted_amount_that_truncates_to_zero_never_moves_money()
+    public void Amount_that_truncates_to_zero_in_target_is_AMOUNT_TOO_SMALL_and_does_not_mutate()
     {
         // USD 0.01 a 0.5 son 0.005 pesos chilenos: debitar sin acreditar nada sería perder la plata.
         var clp = new Account("ACC-CLP-1", Money.Of(0m, Currency.CLP));
 
-        Assert.Throws<ArgumentException>(
-            () => FundsTransfer.Execute(_source, clp, Money.Of(0.01m, Currency.USD), 0.5m, OperationId, Now));
+        var result = FundsTransfer.Execute(_source, clp, Money.Of(0.01m, Currency.USD), 0.5m, OperationId, Now);
 
+        Assert.Equal("AMOUNT_TOO_SMALL", result.Error.Code);
         AssertNothingMoved();
         Assert.Equal((Money.Of(0m, Currency.CLP), 0L), (clp.Balance, clp.Version));
+    }
+
+    // Como el resto de los problemas del pedido, la conversión se informa antes que el saldo: fondear no la arregla.
+    [Theory]
+    [InlineData("0.01", "0.000001", "AMOUNT_TOO_SMALL")]
+    [InlineData("20000", "100000000", "INVALID_AMOUNT")]
+    public void Unusable_conversion_is_reported_before_insufficient_funds_and_does_not_mutate(string amount, string fx, string code)
+    {
+        var empty = new Account("ACC-EMPTY", Money.Of(0m, Currency.USD));
+        var pesos = Pesos();
+
+        var result = FundsTransfer.Execute(
+            empty,
+            pesos,
+            Money.Of(decimal.Parse(amount, CultureInfo.InvariantCulture), Currency.USD),
+            decimal.Parse(fx, CultureInfo.InvariantCulture),
+            OperationId,
+            Now);
+
+        Assert.Equal(code, result.Error.Code);
+        Assert.Equal((Money.Of(0m, Currency.USD), 0L), (empty.Balance, empty.Version));
+        Assert.Equal((Money.Of(1000000m, Currency.ARS), 0L), (pesos.Balance, pesos.Version));
     }
 
     [Theory]

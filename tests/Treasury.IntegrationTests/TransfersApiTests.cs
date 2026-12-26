@@ -132,6 +132,67 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         Assert.Equal("CLP 0.0000;USD 0.0000", await LedgerBalanceByCurrencyAsync());
     }
 
+    [Fact]
+    public async Task Conversion_that_truncates_to_zero_is_422_and_persists_nothing()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(client, target: "ACC-CLP-1", amount: 0.01m, fx: 0.5m);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("AMOUNT_TOO_SMALL", (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+        await AssertNothingPersistedAsync();
+        Assert.DoesNotContain(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData("100", "5000000000000000000000000000", "INVALID_FX")]
+    [InlineData("0.01", "1000000000000", "INVALID_FX")]
+    [InlineData("100", "999999999999.999999", "INVALID_AMOUNT")] // el fx entra, el resultado no
+    [InlineData("1000000.00", "1000000.000001", "INVALID_AMOUNT")] // un peso más que el tope
+    public async Task Absurd_fx_returns_400_and_does_not_move_money(string amount, string fx, string code)
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(
+            client,
+            target: "ACC-ARS-1",
+            amount: decimal.Parse(amount, CultureInfo.InvariantCulture),
+            fx: decimal.Parse(fx, CultureInfo.InvariantCulture));
+
+        await AssertBadRequestWithNothingPersistedAsync(response, code);
+    }
+
+    // Los bordes tienen que entrar en las columnas y volver iguales: si no, el tope del dominio prometería de más.
+    [Theory]
+    [InlineData("ACC-ARS-1", "1000.00", "1000000000", "1000.00", "1000000000000.00", "1000001000000.00")]
+    [InlineData("ACC-ARS-1", "0.01", "999999999999.999999", "0.01", "9999999999.99", "10000999999.99")]
+    [InlineData("ACC-CLP-1", "1000.00", "1000000000", "1000.00", "1000000000000", "1000000000000")]
+    public async Task Extreme_amounts_survive_the_round_trip_through_the_database(
+        string target, string amount, string fx, string debited, string credited, string targetBalance)
+    {
+        using var client = _factory.CreateClient();
+        var rate = decimal.Parse(fx, CultureInfo.InvariantCulture);
+
+        using var response = await PostAsync(
+            client, target: target, amount: decimal.Parse(amount, CultureInfo.InvariantCulture), fx: rate);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Contains(
+            $"\"amountDebited\":{debited},\"amountCredited\":{credited},",
+            await response.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+        Assert.Contains($"\"balance\":{targetBalance},", await client.GetStringAsync($"/accounts/{target}"), StringComparison.Ordinal);
+        using var scope = _factory.Services.CreateScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<TreasuryDbContext>()
+            .LedgerTransactions.AsNoTracking().SingleAsync();
+        Assert.Equal(
+            (debited, credited, rate),
+            (stored.AmountDebited.Amount.ToString(CultureInfo.InvariantCulture),
+                stored.AmountCredited.Amount.ToString(CultureInfo.InvariantCulture),
+                stored.FxRate!.Value));
+    }
+
     [Theory]
     [InlineData("FX-BRIDGE-USD", "ACC-USD-2")]
     [InlineData("ACC-USD-1", "FX-BRIDGE-USD")]

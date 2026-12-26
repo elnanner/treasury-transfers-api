@@ -5,7 +5,7 @@ Un pedido puede traer un monto de USD 10.005, de CLP 100.5 o una moneda `usd`. H
 
 ## Decisión
 - **No se corrige lo que manda el cliente.** Un monto con más decimales que su moneda es `INVALID_AMOUNT`, y una moneda que no esté escrita exactamente `USD`, `ARS` o `CLP` es `INVALID_CURRENCY`. `10.000` se acepta: es el mismo valor que `10.00`.
-- **El monto tiene que ser mayor que cero y de hasta 1.000.000.000.000.** El tope es para lo que se pide, no para los saldos.
+- **El monto tiene que ser mayor que cero y de hasta 1.000.000.000.000.** El tope es para lo que se pide y para lo que resulta de convertirlo ([ADR-015](ADR-015-truncar-al-convertir.md)), no para los saldos.
 - **Todo se revisa en `CreateTransferCommand.Validate`**, que ejecuta `ValidationBehavior` antes de `TransactionBehavior`: un pedido mal formado no abre una transacción ni consulta la base.
 - **Se informa un solo error**, en este orden: `operationId`, ids de cuenta, `currency`, `amount`, `fx`.
 

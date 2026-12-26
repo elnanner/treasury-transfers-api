@@ -92,20 +92,65 @@ public class MoneyTests
     {
         var converted = Money.Of(Parse(amount), Currency.FromCode(source)).ConvertTo(Currency.FromCode(target), Parse(fx));
 
-        Assert.Equal(target, converted.Currency.Code);
-        Assert.Equal(expected, converted.Amount.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(target, converted.Value.Currency.Code);
+        Assert.Equal(expected, converted.Value.Amount.ToString(CultureInfo.InvariantCulture));
     }
 
     [Theory]
     [InlineData("1.00", "950.7", "CLP", "950")]
     [InlineData("1.00", "1.239", "ARS", "1.23")]
     [InlineData("1.00", "0.999999", "ARS", "0.99")]
-    [InlineData("0.01", "0.5", "CLP", "0")]
     public void ConvertTo_truncates_toward_zero_never_rounds_up(string amount, string fx, string target, string expected)
     {
         var converted = Money.Of(Parse(amount), Currency.USD).ConvertTo(Currency.FromCode(target), Parse(fx));
 
-        Assert.Equal(expected, converted.Amount.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(expected, converted.Value.Amount.ToString(CultureInfo.InvariantCulture));
+    }
+
+    [Theory]
+    [InlineData("0.01", "0.5", "CLP")] // medio peso chileno
+    [InlineData("0.01", "0.999999", "ARS")] // casi un centavo
+    public void ConvertTo_returns_AMOUNT_TOO_SMALL_when_truncates_to_zero(string amount, string fx, string target)
+    {
+        var converted = Money.Of(Parse(amount), Currency.USD).ConvertTo(Currency.FromCode(target), Parse(fx));
+
+        Assert.Equal(("AMOUNT_TOO_SMALL", ErrorKind.Unprocessable), (converted.Error.Code, converted.Error.Kind));
+    }
+
+    // El producto no entra ni en decimal (máximo 7,9e28).
+    [Theory]
+    [InlineData("100", "5000000000000000000000000000")]
+    [InlineData("2", "79228162514264337593543950335")] // decimal.MaxValue
+    public void ConvertTo_does_not_throw_on_overflow(string amount, string fx)
+    {
+        var converted = Money.Of(Parse(amount), Currency.USD).ConvertTo(Currency.ARS, Parse(fx));
+
+        Assert.Equal(("INVALID_AMOUNT", ErrorKind.Validation), (converted.Error.Code, converted.Error.Kind));
+        Assert.Contains("converted amount", converted.Error.Message, StringComparison.Ordinal);
+    }
+
+    // decimal lo puede representar, pero está muy por encima del tope.
+    [Fact]
+    public void ConvertTo_with_absurd_fx_returns_error_instead_of_overflowing()
+    {
+        var converted = Money.Of(1m, Currency.USD).ConvertTo(Currency.ARS, Parse("5000000000000000000000000000"));
+
+        Assert.Equal("INVALID_AMOUNT", converted.Error.Code);
+    }
+
+    [Theory]
+    [InlineData("1000000000000", "ARS", true)]
+    [InlineData("1000000000000.01", "ARS", false)]
+    [InlineData("1000000000000", "CLP", true)]
+    [InlineData("1000000000001", "CLP", false)]
+    public void ConvertTo_accepts_the_maximum_and_rejects_the_next_value(string amount, string code, bool accepted)
+    {
+        var currency = Currency.FromCode(code);
+
+        // Con fx 1 el resultado es el mismo número. Of no tiene tope: es para valores confiables.
+        var converted = Money.Of(Parse(amount), currency).ConvertTo(currency, 1m);
+
+        Assert.Equal(accepted, converted.IsSuccess);
     }
 
     [Theory]

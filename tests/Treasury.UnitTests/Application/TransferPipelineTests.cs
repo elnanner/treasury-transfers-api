@@ -101,6 +101,23 @@ public sealed class TransferPipelineTests : IDisposable
     }
 
     [Theory]
+    [InlineData("999999999999.999999", true)] // el máximo que entra en numeric(18,6)
+    [InlineData("1000000000000", false)]
+    [InlineData("5000000000000000000000000000", false)]
+    public void Fx_accepts_the_maximum_and_rejects_the_next_value(string fx, bool accepted)
+    {
+        var command = new CreateTransferCommand(Guid.NewGuid(), "ACC-USD-1", "ACC-ARS-1", 0.01m, "USD", Parse(fx));
+
+        var result = command.Validate();
+
+        Assert.Equal(accepted, result.IsSuccess);
+        if (!accepted)
+        {
+            Assert.Equal("INVALID_FX", result.Error.Code);
+        }
+    }
+
+    [Theory]
     [InlineData("0")]
     [InlineData("-5")]
     [InlineData("1000000000000.01")]

@@ -7,7 +7,7 @@ El `fx` es un precio que manda el cliente. Si se interpreta al revés, se redond
 - **Convención:** `fx` son unidades de la moneda destino por 1 de la moneda origen. De USD a ARS, `1000` significa que USD 1 compra ARS 1000.
 - **Obligatorio entre monedas distintas** (`FX_REQUIRED`): la API no tiene una fuente de cotizaciones ni supone una.
 - **Prohibido entre cuentas de la misma moneda** (`FX_NOT_ALLOWED`).
-- **Mayor que cero y con hasta 6 decimales** (`INVALID_FX`). Se guarda en `numeric(18,6)`, tal como se aplicó.
+- **Mayor que cero, menor que 1e12 y con hasta 6 decimales** (`INVALID_FX`). Se guarda en `numeric(18,6)`, tal como se aplicó ([por qué el máximo](ADR-015-truncar-al-convertir.md)).
 
 Las dos primeras reglas dependen de las monedas de las cuentas, así que están en `FundsTransfer`. La tercera es parte de la forma del pedido y se revisa sin consultar la base ([ADR-013](ADR-013-reglas-en-el-dominio-y-orden-de-validacion.md)).
 

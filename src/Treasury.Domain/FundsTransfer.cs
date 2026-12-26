@@ -47,7 +47,17 @@ public static class FundsTransfer
             return Errors.FxNotAllowed(source.Currency);
         }
 
-        var credited = fxRate is { } rate ? amount.ConvertTo(target.Currency, rate) : amount;
+        var credited = amount;
+        if (fxRate is { } rate)
+        {
+            var converted = amount.ConvertTo(target.Currency, rate);
+            if (!converted.IsSuccess)
+            {
+                return converted.Error;
+            }
+
+            credited = converted.Value;
+        }
 
         var canCredit = target.CanCredit(credited);
         if (!canCredit.IsSuccess)

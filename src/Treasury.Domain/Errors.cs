@@ -19,14 +19,31 @@ public static class Errors
                 $"amount must be greater than zero, at most {max}, with at most {currency.Decimals} decimals for {currency}."),
             ErrorKind.Validation);
 
+    public static Error InvalidConvertedAmount(Currency target, decimal max) =>
+        new(
+            "INVALID_AMOUNT",
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"The converted amount (amount times fx) must be at most {max} {target}."),
+            ErrorKind.Validation);
+
+    public static Error AmountTooSmall(Currency target) =>
+        new(
+            "AMOUNT_TOO_SMALL",
+            $"The converted amount is less than the smallest unit of {target}.",
+            ErrorKind.Unprocessable);
+
     public static Error InvalidAccountId { get; } =
         new("INVALID_ACCOUNT_ID", "sourceAccountId and targetAccountId are required.", ErrorKind.Validation);
 
     public static Error SameAccount { get; } =
         new("SAME_ACCOUNT", "sourceAccountId and targetAccountId must be different.", ErrorKind.Validation);
 
-    public static Error InvalidFx { get; } =
-        new("INVALID_FX", "fx must be greater than zero, with at most 6 decimals.", ErrorKind.Validation);
+    public static Error InvalidFx(decimal limit) =>
+        new(
+            "INVALID_FX",
+            string.Create(CultureInfo.InvariantCulture, $"fx must be greater than zero and less than {limit}, with at most 6 decimals."),
+            ErrorKind.Validation);
 
     public static Error FxRequired(Currency source, Currency target) =>
         new("FX_REQUIRED", $"fx is required to transfer from {source} to {target}.", ErrorKind.Validation);

@@ -11,6 +11,9 @@ public sealed record CreateTransferCommand(
     // Se guardan 6 decimales: aceptar más haría que la base redondee y el ledger muestre un cambio que no se aplicó.
     private const int FxDecimals = 6;
 
+    // La columna fx_rate es numeric(18,6): quedan 12 dígitos enteros. No es el tope de un monto, aunque hoy coincidan.
+    private const decimal FxLimit = 1_000_000_000_000m;
+
     /// <summary>Forma del pedido: todo lo que se sabe sin consultar la base. Informa el primer problema que encuentra.</summary>
     public Result Validate()
     {
@@ -41,7 +44,9 @@ public sealed record CreateTransferCommand(
             return amount.Error;
         }
 
-        return Fx is { } fx && (fx <= 0 || decimal.Round(fx, FxDecimals) != fx) ? Errors.InvalidFx : Result.Success;
+        return Fx is { } fx && (fx <= 0 || fx >= FxLimit || decimal.Round(fx, FxDecimals) != fx)
+            ? Errors.InvalidFx(FxLimit)
+            : Result.Success;
     }
 }
 
