@@ -192,6 +192,18 @@ curl -i -X POST http://localhost:8080/transfers \
 {"code":"FX_REQUIRED","message":"fx is required to transfer from USD to ARS.","traceId":"da4a07a19a9a6f247c60fae373882d05"}
 ```
 
+### Origen del fx
+
+El enunciado define que `fx` llega en el pedido, y así está implementado: se valida que sea mayor que 0 y con hasta 6 decimales, pero no que sea una cotización real.
+
+Observación de la entrevista: la cotización la provee un servicio de FX propio de la empresa. Este challenge no se integra con él. Para integrarlo:
+
+- El pedido traería, en vez del número, el ID de una cotización con vencimiento.
+- La cotización se consultaría antes de abrir la transacción, para no tener cuentas bloqueadas mientras el servicio responde.
+- Si el servicio no está disponible, la transferencia se rechaza.
+
+El `fx` aplicado ya queda guardado en cada transferencia, para auditar y conciliar.
+
 ### Ver el ledger
 
 Cada transferencia guarda dos asientos, un débito y un crédito. Una conversión guarda cuatro, contra las cuentas puente:
