@@ -118,6 +118,18 @@ public class MoneyTests
         Assert.Throws<ArgumentOutOfRangeException>(() => money.ConvertTo(Currency.ARS, Parse(fx)));
     }
 
+    [Theory]
+    [InlineData("500.01", true)]
+    [InlineData("500.00", true)]
+    [InlineData("499.99", false)]
+    public void IsGreaterThanOrEqualTo_includes_the_edge(string balance, bool expected) =>
+        Assert.Equal(expected, Money.Of(Parse(balance), Currency.USD).IsGreaterThanOrEqualTo(Money.Of(500m, Currency.USD)));
+
+    [Fact]
+    public void Comparing_different_currencies_is_a_bug() =>
+        Assert.Throws<InvalidOperationException>(
+            () => Money.Of(1000m, Currency.ARS).IsGreaterThanOrEqualTo(Money.Of(1m, Currency.USD)));
+
     private static decimal Parse(string value) => decimal.Parse(value, CultureInfo.InvariantCulture);
 
     [Fact]

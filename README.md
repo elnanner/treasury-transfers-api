@@ -112,6 +112,7 @@ Si se rechaza, no se mueve dinero:
 | Una de las cuentas no existe | 404 | `ACCOUNT_NOT_FOUND` |
 | El origen o el destino está congelado | 422 | `ACCOUNT_FROZEN` |
 | `currency` no es la moneda de la cuenta origen | 422 | `CURRENCY_MISMATCH` |
+| La cuenta origen no tiene saldo suficiente | 422 | `INSUFFICIENT_FUNDS` |
 
 Los decimales de más no se redondean: USD 10.005 se rechaza ([por qué](docs/decisions/ADR-016-rechazar-la-entrada-invalida.md)). USD y ARS admiten 2 decimales, y CLP ninguno.
 
@@ -138,6 +139,20 @@ curl -i -X POST http://localhost:8080/transfers \
 ```json
 {"code":"ACCOUNT_FROZEN","message":"Account 'ACC-FROZEN' is frozen.","traceId":"c38c5b2deedcea88d7fd38b366677509"}
 ```
+
+Se puede transferir todo el saldo, pero no un centavo más. `ACC-USD-2` empieza con 500.00 y en el primer ejemplo recibió 100.00, así que tiene 600.00:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a25","sourceAccountId":"ACC-USD-2","targetAccountId":"ACC-USD-1","amount":600.01,"currency":"USD"}'
+```
+
+```json
+{"code":"INSUFFICIENT_FUNDS","message":"Account 'ACC-USD-2' does not have enough funds.","traceId":"761cf7e94a4de06a9ab109fda6609ba8"}
+```
+
+Un rechazo no cambia saldos ni agrega asientos al ledger. El saldo se revisa al final: si además falta el `fx`, se informa primero el `fx`.
 
 ### Transferir entre monedas
 
@@ -255,10 +270,9 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 
 | Caso | Qué pasa hoy | Se resuelve en |
 |---|---|---|
-| Transferir más que el saldo | La cuenta queda en negativo | [HU-05](specs/HU-05.md) |
 | Conversión que da cero, o cuyo resultado no entra en la base | `500`, sin mover dinero | [HU-06](specs/HU-06.md) |
 | Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |
-| Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal | [HU-09](specs/HU-09.md) |
+| Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal, y una cuenta puede entregar más de lo que tenía: dos pedidos a la vez por todo el saldo se aceptan los dos | [HU-09](specs/HU-09.md) |
 | JSON mal formado, un campo de otro tipo (por ejemplo, `"operationId":""`) o un número fuera del rango de `decimal` (por ejemplo, `"amount":1e40`) | `400` con otro formato de error | [HU-10](specs/HU-10.md) |
 
 ## Apagar
@@ -307,6 +321,8 @@ Es intencional: si no puede preparar la base, no arranca. El motivo aparece en l
 ```bash
 docker compose logs api
 ```
+
+Si el log nombra `CK_accounts_balance_non_negative`, la base tiene cuentas con saldo negativo creadas por una versión anterior. La migración no las corrige: en local, [reiniciá los datos](#reiniciar-los-datos).
 
 Si cambiaste las credenciales en `.env` después de la primera vez, [reiniciá los datos](#reiniciar-los-datos): se aplican solo al crear la base.
 

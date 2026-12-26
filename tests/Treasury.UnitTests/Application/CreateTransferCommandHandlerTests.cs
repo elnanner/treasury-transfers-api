@@ -41,6 +41,17 @@ public class CreateTransferCommandHandlerTests
         Assert.Equal(Money.Of(500m, Currency.USD), _target.Balance);
     }
 
+    [Fact]
+    public async Task Insufficient_funds_writes_no_ledger_and_moves_nothing()
+    {
+        var result = await HandleAsync("ACC-USD-2", "ACC-USD-1", "USD", amount: 500.01m);
+
+        Assert.Equal("INSUFFICIENT_FUNDS", result.Error.Code);
+        Assert.Empty(_ledger.Transactions);
+        Assert.Equal(Money.Of(10000m, Currency.USD), _source.Balance);
+        Assert.Equal(Money.Of(500m, Currency.USD), _target.Balance);
+    }
+
     [Theory]
     [InlineData("ACC-XXX", "ACC-USD-2")]
     [InlineData("ACC-USD-1", "ACC-XXX")]
@@ -95,8 +106,8 @@ public class CreateTransferCommandHandlerTests
     }
 
     private ValueTask<Result<TransferOutcome>> HandleAsync(
-        string source, string target, string currency, decimal? fx = null, Account[]? accounts = null) =>
+        string source, string target, string currency, decimal? fx = null, Account[]? accounts = null, decimal amount = 100m) =>
         new CreateTransferCommandHandler(
                 new FakeAccountRepository(accounts ?? [_source, _target]), _ledger, new FixedTimeProvider(Now))
-            .Handle(new CreateTransferCommand(OperationId, source, target, 100m, currency, fx), CancellationToken.None);
+            .Handle(new CreateTransferCommand(OperationId, source, target, amount, currency, fx), CancellationToken.None);
 }

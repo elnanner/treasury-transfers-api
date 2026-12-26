@@ -57,7 +57,10 @@ namespace Treasury.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("accounts", (string)null);
+                    b.ToTable("accounts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_accounts_balance_non_negative", "balance >= 0");
+                        });
 
                     b.HasData(
                         new

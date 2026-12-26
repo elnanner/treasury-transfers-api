@@ -12,10 +12,10 @@ Cada regla se escribe una vez, en el lugar que tiene los datos para decidirla:
 | 2 | Que existan la cuenta origen y la destino | Handler | 404 |
 | 3 | Las reglas de negocio | `Account` y `FundsTransfer` | 422, o 400 si sobra o falta el `fx` |
 
-- `Account.CanDebit` y `CanCredit` definen cuándo una cuenta puede operar. Los usan `Debit` y `Credit`, y también `FundsTransfer`.
+- `Account.CanDebit` y `CanCredit` definen cuándo una cuenta puede operar (estado y moneda), y `CanAfford`, si le alcanza el saldo. Los usan `Debit` y `Credit`, y también `FundsTransfer`.
 - El estado se define una sola vez, en `Account`: `CanDebit` y `CanCredit` rechazan una cuenta congelada con `ACCOUNT_FROZEN`. Ni el handler ni `FundsTransfer` lo consultan por su cuenta.
 - Los dos tienen además una versión sin monto, que responde si la cuenta puede ser origen o destino. `FundsTransfer` las llama antes de mirar moneda y `fx`, porque el monto a acreditar recién se conoce después de convertir.
-- El orden de las reglas es: origen congelada, destino congelada, moneda, `fx` y conversión.
+- El orden de las reglas es: origen congelada, destino congelada, moneda, `fx`, conversión y saldo ([ADR-017](ADR-017-saldo-suficiente.md)).
 - "Origen y destino distintos" es parte de la forma del pedido (`SAME_ACCOUNT`, 400): se sabe sin consultar la base.
 - `FundsTransfer` coordina las dos cuentas: **primero comprueba todo y crea la transacción del ledger, después cambia los saldos**. Un rechazo no deja un débito sin su crédito, ni siquiera en memoria.
 - El handler busca, llama al dominio y agrega el resultado al ledger. No revisa moneda, estado ni saldo.

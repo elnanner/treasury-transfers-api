@@ -10,7 +10,8 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
 
     public void Configure(EntityTypeBuilder<Account> builder)
     {
-        builder.ToTable("accounts");
+        // Red de seguridad: la regla del saldo vive en Account. Si la base rechaza un saldo negativo es un bug propio (500).
+        builder.ToTable("accounts", table => table.HasCheckConstraint("CK_accounts_balance_non_negative", "balance >= 0"));
 
         builder.HasKey(a => a.Id);
         builder.Property(a => a.Id).HasColumnName("id").HasMaxLength(64);

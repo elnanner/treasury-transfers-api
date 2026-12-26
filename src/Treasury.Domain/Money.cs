@@ -62,6 +62,8 @@ public readonly record struct Money
 
     public Money Subtract(Money other) => new(Amount - SameCurrency(other).Amount, Currency);
 
+    public bool IsGreaterThanOrEqualTo(Money other) => Amount >= SameCurrency(other).Amount;
+
     /// <summary>
     /// Convierte a otra moneda: <paramref name="fxRate"/> son unidades de destino por 1 de origen. Trunca hacia cero a
     /// los decimales del destino, así nunca se acredita más que el valor exacto. El resultado puede ser cero.
@@ -76,7 +78,7 @@ public readonly record struct Money
 
     public override string ToString() => string.Create(CultureInfo.InvariantCulture, $"{Amount} {Currency}");
 
-    // Sumar USD con ARS es un bug de quien llama, no un rechazo de negocio: ese lo decide Account antes de operar.
+    // Sumar o comparar USD con ARS es un bug de quien llama, no un rechazo de negocio: ese lo decide Account antes de operar.
     private Money SameCurrency(Money other) =>
         other.Currency == Currency
             ? other

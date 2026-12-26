@@ -52,6 +52,31 @@ public class AccountTests
     }
 
     [Fact]
+    public void Debit_exact_balance_is_allowed()
+    {
+        var account = new Account("ACC-USD-2", Money.Of(500m, Currency.USD));
+
+        Assert.True(account.Debit(Money.Of(500m, Currency.USD)).IsSuccess);
+        Assert.Equal(Money.Of(0m, Currency.USD), account.Balance);
+        Assert.Equal(1, account.Version);
+    }
+
+    [Fact]
+    public void Insufficient_funds_does_not_mutate()
+    {
+        var account = new Account("ACC-USD-2", Money.Of(500m, Currency.USD));
+        var tooMuch = Money.Of(500.01m, Currency.USD);
+
+        // Estado y moneda están bien: lo que falta es saldo, y eso lo responde CanAfford.
+        Assert.True(account.CanDebit(tooMuch).IsSuccess);
+        Result[] results = [account.CanAfford(tooMuch), account.Debit(tooMuch)];
+
+        Assert.All(results, result => Assert.Equal(("INSUFFICIENT_FUNDS", ErrorKind.Unprocessable), (result.Error.Code, result.Error.Kind)));
+        Assert.Equal(Money.Of(500m, Currency.USD), account.Balance);
+        Assert.Equal(0, account.Version);
+    }
+
+    [Fact]
     public void Debit_and_credit_in_another_currency_are_rejected_without_changing_the_account()
     {
         var account = new Account("ACC-USD-1", Money.Of(10000m, Currency.USD));

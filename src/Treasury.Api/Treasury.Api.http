@@ -212,3 +212,27 @@ Content-Type: application/json
   "amount": 100.00,
   "currency": "USD"
 }
+
+### Más que el saldo: 422 INSUFFICIENT_FUNDS (ACC-USD-2 nunca llega a 100000.00 con estos ejemplos)
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a25",
+  "sourceAccountId": "ACC-USD-2",
+  "targetAccountId": "ACC-USD-1",
+  "amount": 100000.00,
+  "currency": "USD"
+}
+
+### Más que el saldo y sin fx entre monedas: 400 FX_REQUIRED, el saldo se revisa al final
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a26",
+  "sourceAccountId": "ACC-USD-2",
+  "targetAccountId": "ACC-ARS-1",
+  "amount": 100000.00,
+  "currency": "USD"
+}

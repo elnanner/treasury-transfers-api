@@ -56,12 +56,22 @@ public sealed class Account
     /// <summary>Si la cuenta puede ser origen de una transferencia, sea cual sea el monto.</summary>
     public Result CanDebit() => EnsureActive();
 
-    /// <summary>Única definición de cuándo se puede debitar. La usan <see cref="Debit"/> y <see cref="FundsTransfer"/>.</summary>
+    /// <summary>
+    /// Si la cuenta admite un débito en esa moneda: estado y moneda. No mira el saldo, que se pregunta con
+    /// <see cref="CanAfford"/>: en una transferencia va al final, después del <c>fx</c>.
+    /// </summary>
     public Result CanDebit(Money amount)
     {
         var allowed = CanDebit();
         return allowed.IsSuccess ? OperatesIn(amount.Currency) : allowed;
     }
+
+    /// <summary>
+    /// Única definición de saldo suficiente, con el borde incluido. El monto va en la moneda de la cuenta: primero se
+    /// pregunta <see cref="CanDebit(Money)"/>.
+    /// </summary>
+    public Result CanAfford(Money amount) =>
+        Balance.IsGreaterThanOrEqualTo(amount) ? Result.Success : Errors.InsufficientFunds(Id);
 
     /// <summary>Si la cuenta puede ser destino de una transferencia, sea cual sea el monto.</summary>
     public Result CanCredit() => EnsureActive();
@@ -76,6 +86,11 @@ public sealed class Account
     public Result Debit(Money amount)
     {
         var allowed = CanDebit(amount);
+        if (allowed.IsSuccess)
+        {
+            allowed = CanAfford(amount);
+        }
+
         if (allowed.IsSuccess)
         {
             ChangeBalance(Balance.Subtract(amount));

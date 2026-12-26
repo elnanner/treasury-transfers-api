@@ -40,6 +40,9 @@ public static class Errors
     public static Error AccountFrozen(string id) =>
         new("ACCOUNT_FROZEN", $"Account '{id}' is frozen.", ErrorKind.Unprocessable);
 
+    public static Error InsufficientFunds(string id) =>
+        new("INSUFFICIENT_FUNDS", $"Account '{id}' does not have enough funds.", ErrorKind.Unprocessable);
+
     public static Error CurrencyMismatch(string accountId, Currency accountCurrency, Currency currency) =>
         new("CURRENCY_MISMATCH", $"Account '{accountId}' operates in {accountCurrency}, not in {currency}.", ErrorKind.Unprocessable);
 }

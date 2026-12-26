@@ -55,6 +55,13 @@ public static class FundsTransfer
             return canCredit.Error;
         }
 
+        // El saldo va último: a un pedido mal armado, fondear la cuenta no lo arregla.
+        var canAfford = source.CanAfford(amount);
+        if (!canAfford.IsSuccess)
+        {
+            return canAfford.Error;
+        }
+
         var transaction = LedgerTransaction.Create(
             operationId,
             source.Id,

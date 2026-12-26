@@ -7,6 +7,8 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -193,6 +195,95 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         Assert.Matches("^[0-9a-f]{32}$", error.TraceId);
         await AssertNothingPersistedAsync();
         Assert.DoesNotContain(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Transfer_over_the_balance_is_422_and_persists_nothing()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(client, source: "ACC-USD-2", target: "ACC-USD-1", amount: 500.01m);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("INSUFFICIENT_FUNDS", (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+        await AssertNothingPersistedAsync();
+        Assert.DoesNotContain(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Fact]
+    public async Task Transfer_of_the_exact_balance_leaves_the_source_at_zero()
+    {
+        using var client = _factory.CreateClient();
+
+        using var response = await PostAsync(client, source: "ACC-USD-2", target: "ACC-USD-1", amount: 500.00m);
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        Assert.Contains("\"balance\":0.00", await client.GetStringAsync("/accounts/ACC-USD-2"), StringComparison.Ordinal);
+        Assert.Contains("\"balance\":10500.00", await client.GetStringAsync("/accounts/ACC-USD-1"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Rejected_operation_id_can_be_retried_once_the_account_is_funded()
+    {
+        using var client = _factory.CreateClient();
+        using var rejected = await PostAsync(client, source: "ACC-USD-2", target: "ACC-USD-1", amount: 500.01m);
+
+        using var funding = await client.PostAsJsonAsync(
+            "/transfers",
+            new { operationId = Guid.NewGuid(), sourceAccountId = "ACC-USD-1", targetAccountId = "ACC-USD-2", amount = 0.01m, currency = "USD" });
+        using var retried = await PostAsync(client, source: "ACC-USD-2", target: "ACC-USD-1", amount: 500.01m);
+
+        Assert.Equal(
+            (HttpStatusCode.UnprocessableEntity, HttpStatusCode.Created, HttpStatusCode.Created),
+            (rejected.StatusCode, funding.StatusCode, retried.StatusCode));
+        Assert.Contains("\"balance\":0.00", await client.GetStringAsync("/accounts/ACC-USD-2"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Database_rejects_a_negative_balance()
+    {
+        using var client = _factory.CreateClient();
+
+        var error = await Assert.ThrowsAsync<PostgresException>(
+            () => ScalarAsync("UPDATE accounts SET balance = -0.01 WHERE id = 'ACC-USD-2'"));
+
+        Assert.Equal((PostgresErrorCodes.CheckViolation, "CK_accounts_balance_non_negative"), (error.SqlState, error.ConstraintName));
+        await AssertNothingPersistedAsync();
+    }
+
+    // Con el dominio bien escrito la restricción no salta nunca. Si salta es un bug: 500, no un rechazo de negocio.
+    [Fact]
+    public async Task Balance_constraint_violation_during_a_transfer_is_500_and_logged_once()
+    {
+        using var client = _factory.CreateClient();
+        await ScalarAsync("""
+            CREATE FUNCTION force_negative() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.balance := -1; RETURN NEW; END $$;
+            CREATE TRIGGER force_negative BEFORE UPDATE ON accounts FOR EACH ROW EXECUTE FUNCTION force_negative();
+            """);
+
+        using var response = await PostAsync(client);
+
+        Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+        Assert.Equal("INTERNAL_ERROR", (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+        await AssertNothingPersistedAsync();
+        var error = Assert.Single(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+        Assert.Equal((LogLevel.Error, 1007), (error.Level, error.EventId));
+    }
+
+    [Fact]
+    public async Task Balance_constraint_migration_fails_on_negative_balances_and_leaves_them_untouched()
+    {
+        var options = new DbContextOptionsBuilder<TreasuryDbContext>().UseNpgsql(_connectionString).Options;
+        await using var context = new TreasuryDbContext(options);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("AddAccountStatus");
+        await ScalarAsync("UPDATE accounts SET balance = -10 WHERE id = 'ACC-USD-2'");
+
+        var error = await Assert.ThrowsAsync<PostgresException>(() => migrator.MigrateAsync());
+
+        Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+        Assert.Equal("-10.0000", await ScalarAsync("SELECT balance::text FROM accounts WHERE id = 'ACC-USD-2'"));
+        Assert.DoesNotContain("AddBalanceCheck", string.Join(';', await context.Database.GetAppliedMigrationsAsync()), StringComparison.Ordinal);
     }
 
     [Theory]

@@ -184,6 +184,61 @@ public class FundsTransferTests
         Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
     }
 
+    [Fact]
+    public void Exact_balance_can_be_transferred()
+    {
+        var result = FundsTransfer.Execute(_target, _source, Money.Of(500m, Currency.USD), null, OperationId, Now);
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal(Money.Of(0m, Currency.USD), _target.Balance);
+        Assert.Equal(Money.Of(10500m, Currency.USD), _source.Balance);
+    }
+
+    [Fact]
+    public void Insufficient_funds_does_not_mutate()
+    {
+        var result = FundsTransfer.Execute(_target, _source, Money.Of(500.01m, Currency.USD), null, OperationId, Now);
+
+        Assert.Equal("INSUFFICIENT_FUNDS", result.Error.Code);
+        Assert.Equal(ErrorKind.Unprocessable, result.Error.Kind);
+        AssertNothingMoved();
+    }
+
+    // El saldo se revisa al final: un pedido mal armado se informa como tal, porque fondear la cuenta no lo arregla.
+    [Theory]
+    [InlineData("ARS", "USD", null, "FX_REQUIRED")]
+    [InlineData("ARS", "USD", "1000", "INSUFFICIENT_FUNDS")]
+    [InlineData("USD", "USD", "1000", "FX_NOT_ALLOWED")]
+    [InlineData("USD", "ARS", null, "CURRENCY_MISMATCH")]
+    public void Balance_is_checked_after_currency_and_fx(string targetCurrency, string amountCurrency, string? fx, string code)
+    {
+        var target = targetCurrency == "ARS" ? Pesos() : _source;
+        var before = (target.Balance, target.Version);
+
+        var result = FundsTransfer.Execute(
+            _target,
+            target,
+            Money.Of(500.01m, Currency.FromCode(amountCurrency)),
+            fx is null ? null : decimal.Parse(fx, CultureInfo.InvariantCulture),
+            OperationId,
+            Now);
+
+        Assert.Equal(code, result.Error.Code);
+        Assert.Equal((Money.Of(500m, Currency.USD), 0L), (_target.Balance, _target.Version));
+        Assert.Equal(before, (target.Balance, target.Version));
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void Frozen_account_is_reported_before_insufficient_funds(bool frozenSource, bool frozenTarget)
+    {
+        var result = FundsTransfer.Execute(
+            Dollars("ACC-SOURCE", frozenSource), Dollars("ACC-TARGET", frozenTarget), Money.Of(10000m, Currency.USD), null, OperationId, Now);
+
+        Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
+    }
+
     private static Account Dollars(string id, bool frozen) =>
         new(id, Money.Of(9999m, Currency.USD), frozen ? AccountStatus.Frozen : AccountStatus.Active);
 
