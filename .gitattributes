@@ -1,2 +1,4 @@
 # LF también en Windows: los scripts y el Dockerfile se ejecutan en contenedores Linux y con CRLF fallan.
 * text=auto eol=lf
+# Explícito para los scripts: con CRLF, bash falla.
+*.sh text eol=lf

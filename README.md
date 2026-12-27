@@ -388,7 +388,7 @@ docker compose exec db psql -U treasury_app -d treasury -c "SELECT a.id, a.balan
 (5 rows)
 ```
 
-Las transferencias de una misma cuenta se hacen de a una ([cómo](docs/decisions/ADR-020-bloqueo-de-cuentas.md)). Si una cuenta sigue ocupada después de unos segundos, la respuesta es `409 CONCURRENCY_CONFLICT`. Para verlo, este comando la retiene durante 10 segundos:
+Las transferencias de una misma cuenta se hacen de a una ([cómo](docs/decisions/ADR-020-bloqueo-de-cuentas.md)). Si una cuenta sigue ocupada después de unos segundos, la respuesta es `409 CONCURRENCY_CONFLICT`. El límite de 3 s es por cada espera y no por pedido, así que un pedido puede tardar unos 6 s en responder. Para verlo, este comando la retiene durante 10 segundos:
 
 ```bash
 docker compose exec db psql -U treasury_app -d treasury -c "BEGIN" -c "SELECT id FROM accounts WHERE id = 'ACC-USD-1' FOR UPDATE" -c "SELECT pg_sleep(10)" -c "ROLLBACK"
@@ -455,6 +455,45 @@ El documento OpenAPI está en <http://localhost:8080/openapi/v1.json>, con los c
 ### Pedidos listos para usar
 
 Los mismos pedidos están en [Treasury.Api.http](src/Treasury.Api/Treasury.Api.http), para ejecutarlos desde Visual Studio. Apunta al puerto 8080 de Docker; el archivo indica qué línea cambiar si la API corre con F5.
+
+## Prueba de carga
+
+Lanza cientos de pedidos a la vez contra la API en Docker, mide cuánto tardan y comprueba en la base dónde quedó la plata. Con la API levantada (`docker compose up --build -d`), desde Git Bash:
+
+```bash
+bash scripts/load-concurrency.sh
+```
+
+| Escenario | Qué lanza | Qué exige |
+|---|---|---|
+| A | 200 transferencias de USD 10.00 desde `ACC-USD-2`, que tiene 500.00 | 50 × `201` y 150 × `422 INSUFFICIENT_FUNDS` |
+| B | 100 copias del mismo `operationId` | un `201` y 99 × `200` con `Idempotent-Replayed: true` |
+| C | 100 transferencias cruzadas entre USD y ARS | 100 × `201` |
+| D | `ACC-USD-1` retenida 10 s y 20 transferencias esperándola | 20 × `409 CONCURRENCY_CONFLICT`, con `/health/ready` en `200` y en menos de 1 s mientras esperan |
+
+Al final compara, cuenta por cuenta, el saldo menos sus asientos antes y después, cuenta las filas nuevas del ledger y revisa que los asientos sumen cero por moneda, que las cuentas puente sigan en 0 y que no haya saldos negativos. Termina así:
+
+```
+OK: invariantes verificadas
+```
+
+Si algo no se cumple, muestra cada `FALLA` y sale con código 1.
+
+Cada escenario imprime también cuántas respuestas hubo por status, el tiempo total y la latencia: **p50** es el tiempo que no superó la mitad de los pedidos, y **p95**, el que no superó el 95 %. El escenario A en una corrida:
+
+```
+== A. 200 transferencias de USD 10.00 desde una cuenta que alcanza para 50 ==
+  status (cantidad, código):
+     50 201
+    150 422
+  tiempo total 1.99 s · p50 0.098 s · p95 0.858 s
+```
+
+**Los tiempos son de una máquina, no una promesa.** Cambian con el equipo y de una corrida a otra; lo que se exige son los status y los saldos. Todos los pedidos de un escenario salen de un solo `curl` en paralelo (`--parallel-immediate`, desde curl 7.68). Con un `curl` más viejo el script abre un proceso por pedido y lo avisa: la concurrencia real es menor.
+
+Se puede correr varias veces sin reiniciar los datos. Deja movimientos en el ledger y `ACC-USD-2` con 1.00, así que antes de seguir los ejemplos de arriba conviene [reiniciar los datos](#reiniciar-los-datos). Admite una corrida a la vez por base: si hay otra, avisa y no hace nada. Nadie más debe usar la base mientras corre. `BASE_URL`, `CONCURRENCY` (50) y `TOTAL` (200) se cambian por variables de entorno.
+
+El script usa solo `curl`, `docker compose` y las utilidades que trae Git Bash (en macOS, además, `perl` para medir el tiempo). Para perfiles de carga más elaborados, una alternativa es [k6](https://k6.io) (AGPL-3.0), que este proyecto no usa.
 
 ## Apagar
 
