@@ -18,7 +18,7 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider, ISupportExterna
     {
     }
 
-    internal sealed record LogEntry(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> Scope);
+    internal sealed record LogEntry(LogLevel Level, EventId EventId, string Message, IReadOnlyDictionary<string, object?> Scope, IReadOnlyList<string?> ScopeMessages);
 
     private sealed class RecordingLogger(RecordingLoggerProvider owner) : ILogger
     {
@@ -29,16 +29,19 @@ internal sealed class RecordingLoggerProvider : ILoggerProvider, ISupportExterna
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             var scope = new Dictionary<string, object?>();
+            // El texto de cada scope: es lo que el formato JSON escribe como Message.
+            var scopeMessages = new List<string?>();
             owner._scopes.ForEachScope(
                 (value, target) =>
                 {
+                    scopeMessages.Add(value?.ToString());
                     foreach (var pair in value as IEnumerable<KeyValuePair<string, object?>> ?? [])
                     {
                         target[pair.Key] = pair.Value;
                     }
                 },
                 scope);
-            owner.Entries.Enqueue(new LogEntry(logLevel, eventId, formatter(state, exception), scope));
+            owner.Entries.Enqueue(new LogEntry(logLevel, eventId, formatter(state, exception), scope, scopeMessages));
         }
     }
 }

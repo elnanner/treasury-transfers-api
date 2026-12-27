@@ -159,20 +159,86 @@ public sealed class IdempotencyTests : IAsyncLifetime
         Array.ForEach(responses, r => r.Dispose());
     }
 
-    // Provisorio hasta la HU-08, que responde 409. Lo que no cambia es que el dinero no se mueve.
-    [Fact]
-    public async Task Same_operation_id_with_other_data_is_500_and_moves_nothing()
+    // La base: USD 100 de ACC-USD-1 a ACC-ARS-1 con fx 1000. Cada caso cambia una sola cosa.
+    [Theory]
+    [InlineData("ACC-ARS-1", "5000", "1000")] // monto
+    [InlineData("ACC-CLP-1", "100", "1000")] // solo el destino: por sí solo sería una transferencia válida
+    [InlineData("ACC-ARS-1", "100", "1001")] // solo el fx
+    [InlineData("ACC-ARS-1", "100", null)] // sin fx: es conflicto antes que FX_REQUIRED
+    [InlineData("ACC-USD-2", "100", "1000")] // antes que FX_NOT_ALLOWED
+    [InlineData("NOPE", "100", "1000")] // antes que ACCOUNT_NOT_FOUND
+    [InlineData("ACC-FROZEN", "100", "1000")] // antes que ACCOUNT_FROZEN
+    [InlineData("ACC-ARS-1", "999999", "1000")] // antes que INSUFFICIENT_FUNDS
+    public async Task Same_operation_id_with_different_payload_is_409(string target, string amount, string? fx)
     {
         using var client = _factory.CreateClient();
-        using var first = await PostAsync(client, amount: "100");
+        using var first = await PostAsync(client, target: "ACC-ARS-1", amount: "100", fx: "1000");
+        var recorded = (await first.Content.ReadFromJsonAsync<TransferBody>())!.Id;
 
-        using var other = await PostAsync(client, amount: "5000");
+        using var other = await PostAsync(client, target: target, amount: amount, fx: fx);
 
-        Assert.Equal(HttpStatusCode.InternalServerError, other.StatusCode);
-        Assert.Equal("INTERNAL_ERROR", (await other.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+        await AssertKeyReusedAsync(other);
+        Assert.Equal("9900.0000 500.0000 1", await MoneyAsync());
+        Assert.Equal(4L, await ScalarAsync("SELECT count(*) FROM ledger_entries"));
+        Assert.Equal([1001, 1002, 1001, 1005], TransferEvents());
+        AssertOnlyWarningIsTheConflict(recorded);
+    }
+
+    // Las dos llegan a guardar: B ya leyó todo y está por escribir cuando A confirma. Choca el índice único.
+    [Fact]
+    public async Task Loser_of_the_unique_index_race_with_another_payload_answers_409()
+    {
+        using var client = _factory.CreateClient();
+        HttpResponseMessage? winner = null;
+        _gate.BeforeFirst("INSERT INTO ledger_transactions", async () => winner = await PostAsync(client, amount: "100"));
+
+        using var loser = await PostAsync(client, amount: "5000");
+
+        Assert.Equal(HttpStatusCode.Created, winner!.StatusCode);
+        await AssertKeyReusedAsync(loser);
         Assert.Equal("9900.0000 600.0000 1", await MoneyAsync());
-        var error = Assert.Single(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
-        Assert.Equal((LogLevel.Error, 1007), (error.Level, error.EventId));
+        Assert.Equal([1001, 1001, 1002, 1006, 1005], TransferEvents());
+        AssertOnlyWarningIsTheConflict((await winner.Content.ReadFromJsonAsync<TransferBody>())!.Id);
+        winner.Dispose();
+    }
+
+    // B busca y no encuentra, A confirma y vacía la cuenta, B la lee. La regla diría INSUFFICIENT_FUNDS y escondería
+    // que el id ya se usó.
+    [Fact]
+    public async Task Rejection_after_another_payload_committed_is_409()
+    {
+        using var client = _factory.CreateClient();
+        HttpResponseMessage? winner = null;
+        _gate.BeforeFirst("FROM accounts", async () => winner = await PostAsync(client, "ACC-USD-2", "ACC-USD-1", "500"));
+
+        using var loser = await PostAsync(client, "ACC-USD-2", "ACC-USD-1", "400");
+
+        Assert.Equal(HttpStatusCode.Created, winner!.StatusCode);
+        await AssertKeyReusedAsync(loser);
+        Assert.Equal("10500.0000 0.0000 1", await MoneyAsync());
+        Assert.Equal([1001, 1001, 1002, 1005], TransferEvents());
+        winner.Dispose();
+    }
+
+    [Fact]
+    public async Task Concurrent_posts_with_same_key_and_two_amounts_yield_one_201_and_no_500()
+    {
+        using var client = _factory.CreateClient();
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 20).Select(async i =>
+            {
+                var amount = i % 2 == 0 ? "100" : "200";
+                return (Amount: amount, Response: await PostAsync(client, amount: amount));
+            }));
+
+        var winner = Assert.Single(responses, r => r.Response.StatusCode == HttpStatusCode.Created).Amount;
+        Assert.All(
+            responses.Where(r => r.Response.StatusCode != HttpStatusCode.Created),
+            r => Assert.Equal(r.Amount == winner ? HttpStatusCode.OK : HttpStatusCode.Conflict, r.Response.StatusCode));
+        Assert.Equal(winner == "100" ? "9900.0000 600.0000 1" : "9800.0000 700.0000 1", await MoneyAsync());
+        Assert.DoesNotContain(_factory.LoggedEvents, e => e.Level >= LogLevel.Error);
+        Array.ForEach(responses, r => r.Response.Dispose());
     }
 
     // Otro índice único que choca no es un reintento del cliente: es un bug propio.
@@ -267,6 +333,23 @@ public sealed class IdempotencyTests : IAsyncLifetime
             "application/json");
         return await client.PostAsync("/transfers", content);
     }
+
+    private static async Task AssertKeyReusedAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.False(response.Headers.Contains("Idempotent-Replayed"));
+        Assert.Equal("IDEMPOTENCY_KEY_REUSED", (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
+    }
+
+    /// <summary>De Warning para arriba sale solo el 1005, y nombra la transacción que usó el id primero.</summary>
+    private void AssertOnlyWarningIsTheConflict(string recordedTransactionId)
+    {
+        var warning = Assert.Single(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+        Assert.Equal((LogLevel.Warning, 1005), (warning.Level, warning.EventId));
+        Assert.Contains(recordedTransactionId, warning.Message, StringComparison.Ordinal);
+    }
+
+    private sealed record TransferBody(string Id);
 
     /// <summary>Saldo de ACC-USD-1, saldo de ACC-USD-2 y cantidad de transacciones del ledger.</summary>
     private async Task<string?> MoneyAsync() =>

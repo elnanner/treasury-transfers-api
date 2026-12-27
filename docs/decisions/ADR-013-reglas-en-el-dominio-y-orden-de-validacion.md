@@ -9,7 +9,7 @@ Cada regla se escribe una vez, en el lugar que tiene los datos para decidirla:
 | Orden | Qué se revisa | Dónde | HTTP |
 |---|---|---|---|
 | 1 | La forma del pedido | `CreateTransferCommand.Validate`, sin consultar la base | 400 |
-| 2 | Que la operación no esté ya registrada | Handler ([ADR-019](ADR-019-idempotencia.md)) | 200 si es un reintento |
+| 2 | Que la operación no esté ya registrada | Handler ([ADR-019](ADR-019-idempotencia.md)) | 200 si es un reintento, 409 si el id se usó para otro pedido |
 | 3 | Que existan la cuenta origen y la destino | Handler | 404 |
 | 4 | Las reglas de negocio | `Account` y `FundsTransfer` | 422, o 400 si sobra o falta el `fx` |
 

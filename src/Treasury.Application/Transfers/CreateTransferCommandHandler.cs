@@ -16,32 +16,42 @@ public sealed class CreateTransferCommandHandler(IAccountRepository accounts, IL
     {
         var fingerprint = request.Fingerprint();
 
-        // Antes que las reglas: el reintento de algo que ya pasó se responde igual aunque hoy la cuenta esté congelada.
-        if (await FindReplayAsync(request.OperationId, fingerprint, cancellationToken) is { } replay)
+        // Antes que las reglas: el reintento de algo que ya pasó se responde igual aunque hoy la cuenta esté congelada,
+        // y un id usado para otro pedido es un conflicto aunque este además rompa una regla.
+        if (await FindRecordedAsync(request.OperationId, fingerprint, cancellationToken) is { } recorded)
         {
-            return replay;
+            return recorded;
         }
 
         var transfer = await TransferAsync(request, fingerprint, cancellationToken);
         if (!transfer.IsSuccess)
         {
-            // Entre la búsqueda y la lectura de las cuentas pudo confirmar otra copia de este pedido. El saldo que vació
-            // esa copia haría rechazar una transferencia que sí se hizo. Vale para cualquier rechazo, no solo el saldo.
-            return await FindReplayAsync(request.OperationId, fingerprint, cancellationToken) is { } winner
-                ? winner
-                : transfer.Error;
+            // Entre la búsqueda y la lectura de las cuentas pudo confirmar otro pedido con este id. Si era una copia, el
+            // saldo que vació haría rechazar una transferencia que sí se hizo; si tenía otros datos, es un conflicto.
+            // Vale para cualquier rechazo, no solo el saldo.
+            return await FindRecordedAsync(request.OperationId, fingerprint, cancellationToken) ?? transfer.Error;
         }
 
         ledger.Add(transfer.Value);
         return new TransferOutcome(transfer.Value, IsReplay: false);
     }
 
-    // Con otra huella no es un reintento: sigue como un pedido nuevo y el índice único impide que se guarde.
-    private async Task<TransferOutcome?> FindReplayAsync(Guid operationId, string fingerprint, CancellationToken cancellationToken)
+    // Qué responder si el id ya está registrado: replay si es el mismo pedido, conflicto si no. Null si está libre.
+    private async Task<Result<TransferOutcome>?> FindRecordedAsync(Guid operationId, string fingerprint, CancellationToken cancellationToken)
     {
         var recorded = await ledger.FindByOperationIdAsync(operationId, cancellationToken);
+        if (recorded is null)
+        {
+            return null;
+        }
 
-        return recorded?.RequestFingerprint == fingerprint ? new TransferOutcome(recorded, IsReplay: true) : null;
+        if (recorded.RequestFingerprint != fingerprint)
+        {
+            return Result<TransferOutcome>.Failure(new IdempotencyKeyReusedError(recorded.Id));
+        }
+
+        Result<TransferOutcome> replay = new TransferOutcome(recorded, IsReplay: true);
+        return replay;
     }
 
     private async Task<Result<LedgerTransaction>> TransferAsync(

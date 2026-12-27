@@ -24,7 +24,7 @@ Content-Type: application/json
   "currency": "USD"
 }
 
-### El mismo operationId con otro monto: 500 INTERNAL_ERROR (provisorio), no mueve dinero. Enviar antes el pedido de arriba.
+### El mismo operationId con otro monto: 409 IDEMPOTENCY_KEY_REUSED, no mueve dinero. Enviar antes el pedido de arriba.
 POST {{host}}/transfers
 Content-Type: application/json
 

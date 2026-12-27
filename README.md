@@ -175,6 +175,20 @@ Responde `200` en lugar de `201`, con el header `Idempotent-Replayed: true` y la
 - Un pedido rechazado no gasta su `operationId`: con fondos, el mismo pedido se procesa.
 - Si dos copias llegan a la vez, una responde `201` y la otra `200` ([cómo](docs/decisions/ADR-019-idempotencia.md)).
 
+Un `operationId` identifica un solo pedido. Si se reutiliza con otro origen, destino, monto, moneda o `fx`, responde `409` y no mueve dinero. Por ejemplo, el de la primera transferencia con otro monto:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":5000.00,"currency":"USD"}'
+```
+
+```json
+{"code":"IDEMPOTENCY_KEY_REUSED","message":"operationId was already used for a different transfer.","traceId":"68dff5f40ecaf45edc9ba6242f87c0b7"}
+```
+
+El `409` se informa antes que cualquier rechazo de las cuentas: un pedido con un id ya usado y sin saldo responde `409`, no `INSUFFICIENT_FUNDS`. Los pedidos mal formados siguen siendo `400`. La API lo registra como advertencia, con la transacción que usó el id primero.
+
 Diez copias simultáneas de un pedido que vacía `ACC-USD-2` (Git Bash, Linux o macOS):
 
 ```bash
@@ -345,6 +359,7 @@ Todo error responde `{ "code", "message", "traceId" }`. Programá contra `code`,
 | 400 | El pedido está mal armado | `INVALID_REQUEST`, `INVALID_OPERATION_ID`, `INVALID_ACCOUNT_ID`, `SAME_ACCOUNT`, `INVALID_CURRENCY`, `INVALID_AMOUNT`, `FX_REQUIRED`, `FX_NOT_ALLOWED`, `INVALID_FX` |
 | 404 | No existe | `ACCOUNT_NOT_FOUND`, `ROUTE_NOT_FOUND` |
 | 405 | La ruta no admite ese método (mirá el header `Allow`) | `METHOD_NOT_ALLOWED` |
+| 409 | El `operationId` ya se usó para otro pedido | `IDEMPOTENCY_KEY_REUSED` |
 | 413 | El cuerpo supera el límite del servidor (unos 30 MB) | `PAYLOAD_TOO_LARGE` |
 | 415 | El cuerpo no se envió como `application/json` | `UNSUPPORTED_MEDIA_TYPE` |
 | 422 | El pedido está bien, pero las cuentas no lo permiten | `ACCOUNT_FROZEN`, `CURRENCY_MISMATCH`, `AMOUNT_TOO_SMALL`, `INSUFFICIENT_FUNDS` |
@@ -388,7 +403,6 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 
 | Caso | Qué pasa hoy | Se resuelve en |
 |---|---|---|
-| Repetir un `operationId` con otros datos (por ejemplo, otro monto) | Responde `500 INTERNAL_ERROR` y no mueve dinero. Si además rompe una regla, responde el error de esa regla | [HU-08](specs/HU-08.md) |
 | Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal, y una cuenta puede entregar más de lo que tenía: dos pedidos a la vez por todo el saldo se aceptan los dos | [HU-09](specs/HU-09.md) |
 
 ## Apagar

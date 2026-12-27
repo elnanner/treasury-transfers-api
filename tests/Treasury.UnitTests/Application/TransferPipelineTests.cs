@@ -202,6 +202,26 @@ public sealed class TransferPipelineTests : IDisposable
     }
 
     [Fact]
+    public async Task Reused_operation_id_is_a_warning_1005_instead_of_1003_and_counts_as_rejected()
+    {
+        var recorded = (await SendAsync()).Value.Transaction;
+        _committed.Add(recorded);
+        Clear();
+
+        var result = await SendAsync(amount: 5000m);
+
+        Assert.Equal("IDEMPOTENCY_KEY_REUSED", result.Error.Code);
+        Assert.Equal(["begin", "rollback"], _steps);
+        Assert.Equal([1001, 1005], LoggedEvents());
+        var conflict = Assert.Single(_logs.Entries, e => e.EventId.Id == 1005);
+        Assert.Equal((LogLevel.Warning, "IdempotencyConflict"), (conflict.Level, conflict.EventId.Name));
+        Assert.Contains($"tx-{recorded.Id}", conflict.Message, StringComparison.Ordinal);
+        Assert.Equal(OperationId, conflict.Scope["OperationId"]);
+        Assert.DoesNotContain("5000", conflict.Message, StringComparison.Ordinal);
+        Assert.Equal(["1 outcome=rejected code=IDEMPOTENCY_KEY_REUSED"], _counter.Outcomes);
+    }
+
+    [Fact]
     public async Task Duplicate_operation_is_retried_once_in_a_new_transaction_and_counts_only_as_replayed()
     {
         var winner = (await SendAsync()).Value.Transaction;
@@ -248,6 +268,7 @@ public sealed class TransferPipelineTests : IDisposable
         Assert.All(
             _logs.Entries.Where(e => e.EventId.Id is 1001 or 1002),
             e => Assert.Equal(OperationId, e.Scope["OperationId"]));
+        Assert.Equal([$"OperationId: {OperationId}"], started.ScopeMessages);
         Assert.DoesNotContain(_logs.Entries, e => e.Message.Contains("4321", StringComparison.Ordinal));
     }
 

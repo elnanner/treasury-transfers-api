@@ -19,6 +19,7 @@ public sealed class TransfersController(IMediator mediator) : ControllerBase
     [ProducesResponseType<ErrorBody>(StatusCodes.Status400BadRequest, Description =
         "INVALID_REQUEST, INVALID_OPERATION_ID, INVALID_ACCOUNT_ID, SAME_ACCOUNT, INVALID_CURRENCY, INVALID_AMOUNT, FX_REQUIRED, FX_NOT_ALLOWED, INVALID_FX")]
     [ProducesResponseType<ErrorBody>(StatusCodes.Status404NotFound, Description = "ACCOUNT_NOT_FOUND")]
+    [ProducesResponseType<ErrorBody>(StatusCodes.Status409Conflict, Description = "IDEMPOTENCY_KEY_REUSED")]
     [ProducesResponseType<ErrorBody>(StatusCodes.Status413PayloadTooLarge, Description = "PAYLOAD_TOO_LARGE")]
     [ProducesResponseType<ErrorBody>(StatusCodes.Status415UnsupportedMediaType, Description = "UNSUPPORTED_MEDIA_TYPE")]
     [ProducesResponseType<ErrorBody>(StatusCodes.Status422UnprocessableEntity, Description =

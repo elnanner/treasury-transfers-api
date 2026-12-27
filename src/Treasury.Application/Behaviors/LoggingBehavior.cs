@@ -10,7 +10,8 @@ namespace Treasury.Application.Behaviors;
 
 /// <summary>
 /// Deja un span y el log del resultado de cada caso de uso, para que ningún handler lo repita. Una transferencia tiene
-/// sus propios eventos y su contador, y además registra el inicio. Un rechazo de negocio es Information.
+/// sus propios eventos y su contador, y además registra el inicio. Un rechazo de negocio es Information, salvo un
+/// <c>operationId</c> reutilizado, que es Warning: señala un bug del cliente o una manipulación.
 /// Es el behavior más externo: cuando llega el resultado, la transacción ya se confirmó y el reintento por choque ya
 /// pasó. Por eso cada pedido cuenta una vez, con su resultado final, y uno cuyo commit falla no cuenta como completado.
 /// Una excepción solo marca el span como fallido y sigue su camino: la registra GlobalExceptionHandler, en la API.
@@ -37,9 +38,7 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
         using var activity = Telemetry.ActivitySource.StartActivity(requestName);
         activity?.SetTag(Telemetry.OperationIdTag, operationId);
 
-        using var scope = operationId is null
-            ? null
-            : _logger.BeginScope(new Dictionary<string, object?> { ["OperationId"] = operationId });
+        using var scope = operationId is { } id ? RequestLog.OperationScope(_logger, id) : null;
 
         var transfer = request as CreateTransferCommand;
         if (transfer is not null)
@@ -60,6 +59,11 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
             if (transfer is null)
             {
                 _logger.RequestHandled(requestName, outcome, elapsedMs);
+            }
+            else if (!response.IsSuccess && response.Error is IdempotencyKeyReusedError reused)
+            {
+                _logger.IdempotencyConflict(reused.RecordedTransactionId, elapsedMs);
+                Telemetry.CountRejectedTransfer(outcome);
             }
             else if (!response.IsSuccess)
             {

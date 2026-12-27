@@ -38,7 +38,7 @@ public sealed class TreasuryFactory(string connectionString, string environment 
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Events.Enqueue(new LoggedEvent(logLevel, eventId.Id, Activity.Current?.TraceId.ToString()));
+            Events.Enqueue(new LoggedEvent(logLevel, eventId.Id, Activity.Current?.TraceId.ToString(), formatter(state, exception)));
 
         public void Dispose()
         {
@@ -46,4 +46,4 @@ public sealed class TreasuryFactory(string connectionString, string environment 
     }
 }
 
-public sealed record LoggedEvent(LogLevel Level, int EventId, string? TraceId);
+public sealed record LoggedEvent(LogLevel Level, int EventId, string? TraceId, string Message);

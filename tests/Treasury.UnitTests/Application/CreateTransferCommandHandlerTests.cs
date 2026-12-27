@@ -176,22 +176,40 @@ public class CreateTransferCommandHandlerTests
     }
 
     [Theory]
-    [InlineData("ACC-USD-1", "ACC-USD-2", "101", null)]
-    [InlineData("ACC-USD-1", "ACC-ARS-1", "100", "1000")]
-    public async Task Same_operation_id_with_other_data_is_never_a_replay(string source, string target, string amount, string? fx)
+    [InlineData("ACC-USD-2", "101", null)]
+    [InlineData("ACC-ARS-1", "100", "1000")]
+    [InlineData("NOPE", "100", null)]
+    public async Task Same_operation_id_with_different_payload_is_IDEMPOTENCY_KEY_REUSED(string target, string amount, string? fx)
     {
-        await HandleAsync("ACC-USD-1", "ACC-USD-2", "USD");
+        var first = await HandleAsync("ACC-USD-1", "ACC-USD-2", "USD");
         _ledger.Committed.AddRange(_ledger.Transactions);
 
         var other = await HandleAsync(
-            source,
+            "ACC-USD-1",
             target,
             "USD",
             fx is null ? null : decimal.Parse(fx, CultureInfo.InvariantCulture),
             [_source, _target, new Account("ACC-ARS-1", Money.Of(0m, Currency.ARS))],
             decimal.Parse(amount, CultureInfo.InvariantCulture));
 
-        Assert.False(other.IsSuccess && other.Value.IsReplay);
+        var reused = Assert.IsType<IdempotencyKeyReusedError>(other.Error);
+        Assert.Equal(("IDEMPOTENCY_KEY_REUSED", ErrorKind.Conflict), (reused.Code, reused.Kind));
+        Assert.Equal(first.Value.Transaction.Id, reused.RecordedTransactionId);
+        Assert.Single(_ledger.Transactions);
+        Assert.Equal(Money.Of(9900m, Currency.USD), _source.Balance);
+        Assert.Equal(Money.Of(600m, Currency.USD), _target.Balance);
+    }
+
+    // Orden forzado: otro pedido con el mismo id confirma entre la búsqueda y la lectura de las cuentas.
+    [Fact]
+    public async Task Rejection_becomes_conflict_if_another_payload_was_committed_meanwhile()
+    {
+        var winner = (await HandleAsync("ACC-USD-1", "ACC-USD-2", "USD")).Value.Transaction;
+
+        var loser = await HandleAsync(
+            "ACC-USD-2", "ACC-USD-1", "USD", amount: 9999m, beforeFirstQuery: () => _ledger.Committed.Add(winner));
+
+        Assert.Equal("IDEMPOTENCY_KEY_REUSED", loser.Error.Code);
     }
 
     private ValueTask<Result<TransferOutcome>> HandleAsync(

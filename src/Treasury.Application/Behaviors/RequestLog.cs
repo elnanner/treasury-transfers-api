@@ -7,6 +7,10 @@ internal static partial class RequestLog
 {
     public const string Category = "Treasury.Application.Requests";
 
+    // Con un Dictionary como estado, el Message del scope sería el nombre del tipo.
+    public static readonly Func<ILogger, Guid, IDisposable?> OperationScope =
+        LoggerMessage.DefineScope<Guid>("OperationId: {OperationId}");
+
     [LoggerMessage(1000, LogLevel.Information, "{Request} finished with outcome {Outcome} in {ElapsedMs:0.0} ms")]
     public static partial void RequestHandled(this ILogger logger, string request, string outcome, double elapsedMs);
 
@@ -21,6 +25,9 @@ internal static partial class RequestLog
 
     [LoggerMessage(1004, LogLevel.Information, "Transfer already recorded; returned the original in {ElapsedMs:0.0} ms")]
     public static partial void TransferReplayed(this ILogger logger, double elapsedMs);
+
+    [LoggerMessage(1005, LogLevel.Warning, "operationId already used by tx-{TransactionId} for a different request; rejected in {ElapsedMs:0.0} ms")]
+    public static partial void IdempotencyConflict(this ILogger logger, Guid transactionId, double elapsedMs);
 
     [LoggerMessage(1006, LogLevel.Information, "Another request recorded the same operation first; retrying")]
     public static partial void DuplicateOperationRetried(this ILogger logger);
