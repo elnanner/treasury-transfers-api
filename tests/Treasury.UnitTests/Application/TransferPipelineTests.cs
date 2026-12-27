@@ -257,6 +257,77 @@ public sealed class TransferPipelineTests : IDisposable
         Assert.Empty(_counter.Outcomes);
     }
 
+    // Monto chico: las cuentas falsas no deshacen el débito entre un intento y otro.
+    [Fact]
+    public async Task Concurrency_conflict_is_retried_in_a_new_transaction_and_counts_once()
+    {
+        var failures = 1;
+        _onSave = () => ThrowConflictWhile(() => failures-- > 0);
+
+        var result = await SendAsync(amount: 100m);
+
+        Assert.False(result.Value.IsReplay);
+        Assert.Equal(["begin", "ledger", "save", "rollback", "clear", "begin", "ledger", "save", "commit"], _steps);
+        Assert.Equal([1001, 1013, 1002], LoggedEvents());
+        Assert.Equal(["1 outcome=completed"], _counter.Outcomes);
+    }
+
+    [Fact]
+    public async Task Concurrency_conflict_that_persists_is_409_after_three_retries()
+    {
+        _onSave = () => ThrowConflictWhile(() => true);
+
+        var result = await SendAsync(amount: 100m);
+
+        Assert.Equal(("CONCURRENCY_CONFLICT", ErrorKind.Conflict), (result.Error.Code, result.Error.Kind));
+        Assert.Equal(4, _steps.Count(step => step == "begin"));
+        Assert.DoesNotContain("commit", _steps);
+        Assert.Equal([1001, 1013, 1013, 1013, 1014], LoggedEvents());
+        Assert.All(_logs.Entries.Where(e => e.EventId.Id is 1013 or 1014), e => Assert.Equal(LogLevel.Warning, e.Level));
+        Assert.Equal(["1 outcome=rejected code=CONCURRENCY_CONFLICT"], _counter.Outcomes);
+    }
+
+    [Fact]
+    public async Task Exhausted_lock_wait_is_409_without_retries()
+    {
+        _onSave = () => throw new ConcurrencyConflictException(canRetry: false);
+
+        var result = await SendAsync(amount: 100m);
+
+        Assert.Equal("CONCURRENCY_CONFLICT", result.Error.Code);
+        Assert.Equal(["begin", "ledger", "save", "rollback"], _steps);
+        Assert.Equal([1001, 1014], LoggedEvents());
+    }
+
+    // Los dos reintentos se combinan: un conflicto en el intento que siguió al choque no le quita el suyo al siguiente.
+    [Fact]
+    public async Task Duplicate_operation_after_a_concurrency_conflict_is_still_a_replay()
+    {
+        var winner = (await SendAsync(amount: 100m)).Value.Transaction;
+        Clear();
+        var saves = 0;
+        _onSave = () =>
+        {
+            switch (++saves)
+            {
+                case 1:
+                    throw new DuplicateOperationException(OperationId);
+                case 2:
+                    throw new ConcurrencyConflictException(canRetry: true);
+                case 3:
+                    _committed.Add(winner);
+                    throw new DuplicateOperationException(OperationId);
+                default:
+                    break;
+            }
+        };
+
+        var result = await SendAsync(amount: 100m);
+
+        Assert.True(result.Value.IsReplay);
+        Assert.Equal([1001, 1006, 1013, 1006, 1004], LoggedEvents());
+    }
+
     [Fact]
     public async Task Transfer_logs_carry_the_operation_id_and_never_the_amount()
     {
@@ -270,6 +341,14 @@ public sealed class TransferPipelineTests : IDisposable
             e => Assert.Equal(OperationId, e.Scope["OperationId"]));
         Assert.Equal([$"OperationId: {OperationId}"], started.ScopeMessages);
         Assert.DoesNotContain(_logs.Entries, e => e.Message.Contains("4321", StringComparison.Ordinal));
+    }
+
+    private static void ThrowConflictWhile(Func<bool> condition)
+    {
+        if (condition())
+        {
+            throw new ConcurrencyConflictException(canRetry: true);
+        }
     }
 
     private static decimal Parse(string value) => decimal.Parse(value, CultureInfo.InvariantCulture);

@@ -18,7 +18,7 @@ Las reglas del monto están en `Money.Create` y `Money.CreatePositive`, que devu
 - **FluentValidation:** una dependencia para pocas reglas.
 
 ## Ganancia
-Los pedidos inválidos no ocupan conexiones ni, cuando las transferencias bloqueen cuentas ([HU-09](../../specs/HU-09.md)), frenan a las demás. La respuesta no depende del estado de las cuentas ni de la base.
+Los pedidos inválidos no ocupan conexiones ni bloquean cuentas, así que no frenan a las demás ([ADR-020](ADR-020-bloqueo-de-cuentas.md)). La respuesta no depende del estado de las cuentas ni de la base.
 
 ## Costo
 Quien manda `10.005` tiene que decidir cómo redondear y reenviar. Con varios campos mal, los descubre de a uno.

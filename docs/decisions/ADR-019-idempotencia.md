@@ -34,7 +34,7 @@ El índice solo protege a quien llega a guardar. `ACC-USD-2` tiene USD 500 y lle
 
 El cliente creería que no se movió nada, y sí se movió. Por eso, ante **cualquier** rechazo de una regla, el handler vuelve a buscar la operación antes de responder. Si la encuentra con otra huella, responde 409 en vez del rechazo. Hay un solo punto donde lo hace, que cubre también una cuenta que se congeló o dejó de existir en el medio.
 
-**El bloqueo de filas de la [HU-09](../../specs/HU-09.md) no la reemplaza: vuelve ese orden el habitual.** B busca, no encuentra nada y se queda esperando la fila que tiene A. Cuando A confirma y la suelta, B lee siempre el saldo ya descontado. El bloqueo evita que B lea un saldo viejo, pero B ya buscó, y no va a enterarse de que la operación existe si no vuelve a buscar.
+**El bloqueo de las cuentas ([ADR-020](ADR-020-bloqueo-de-cuentas.md)) no la reemplaza: vuelve ese orden el habitual.** B busca, no encuentra nada y se queda esperando la fila que tiene A. Cuando A confirma y la suelta, B lee siempre el saldo ya descontado. El bloqueo evita que B lea un saldo viejo, pero B ya buscó, y no va a enterarse de que la operación existe si no vuelve a buscar.
 
 Buscar una sola vez, después de bloquear, tampoco alcanza: cada reintento esperaría por las cuentas aunque no vaya a moverlas, y una cuenta que no existe no tiene fila que bloquear.
 
@@ -50,7 +50,7 @@ Si hay `operationId` repetidos, la migración falla, se deshace entera y la API 
 - **Comparar los campos guardados en vez de una huella:** hoy alcanzaría, porque el ledger los tiene todos. Con un campo nuevo que no se guarde, dejaría de alcanzar.
 - **Solo buscar antes de insertar:** falla justo cuando dos copias llegan juntas.
 - **Guardar las claves en memoria o en Redis:** se pueden perder o quedar distintas de lo que confirmó la base.
-- **`REPEATABLE READ` en lugar de la segunda búsqueda:** B no vería el saldo nuevo, pero el choque sería otro error (`40001`) y condicionaría cómo se resuelve la concurrencia en la HU-09.
+- **`REPEATABLE READ` en lugar de la segunda búsqueda:** B no vería el saldo nuevo, pero el choque sería otro error (`40001`) y condicionaría cómo se resuelve la concurrencia.
 - **Un bloqueo por `operationId` (`pg_advisory_xact_lock`):** pondría en fila a las copias, pero agrega un mecanismo propio de PostgreSQL a cada transferencia para un caso poco frecuente.
 - **`SaveChangesInterceptor` en vez de sobrescribir `SaveChangesAsync`:** hace lo mismo, pero hay que registrarlo aparte, y si se olvida el choque pasa a ser un 500.
 
@@ -61,7 +61,7 @@ Ante la duda, el cliente reenvía el mismo pedido. También sirve después de un
 - Una búsqueda por índice en cada transferencia y otra en cada rechazo.
 - La fórmula de la huella está en C# y en la migración. Cambiarla obliga a migrar las huellas guardadas.
 - Las claves no vencen: viven lo mismo que el ledger.
-- **Queda un caso hasta la HU-09.** Si la cuenta se congela mientras A todavía no confirmó, B puede responder 422 y A terminar en 201. El dinero se mueve una sola vez, y al reenviar el pedido la respuesta es 200. Con datos distintos pasa lo mismo: B puede responder el rechazo de una regla y, al reenviar, 409.
+- **Queda un caso, con el mismo id para dos pedidos entre cuentas distintas.** Dos copias del mismo pedido se esperan, porque bloquean las mismas cuentas. Si las cuentas no coinciden, no: mientras A todavía no confirmó, B puede responder el rechazo de una regla (422) y, al reenviarlo, 409. B nunca mueve dinero.
 
 ## Mitigación
 - Los tests de las dos carreras, con la misma huella y con otra, fuerzan el orden de los pasos: frenan a un pedido en un comando elegido y dejan que el otro termine. Además hay una ráfaga de 20 copias.

@@ -9,8 +9,10 @@ public interface IAccountRepository
     Task<Account?> FindReadOnlyAsync(string id, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Lee una cuenta para modificarla: queda en seguimiento y sus cambios se guardan con <see cref="IUnitOfWork"/>.
-    /// Todavía no bloquea la fila: dos transferencias simultáneas pueden leer el mismo saldo.
+    /// Bloquea las dos cuentas hasta que termine la transacción y las lee para modificarlas: nadie más puede cambiarlas
+    /// ni leerlas para lo mismo. Quedan en seguimiento y sus cambios se guardan con <see cref="IUnitOfWork"/>. La que no
+    /// existe vuelve en <c>null</c>.
     /// </summary>
-    Task<Account?> FindForUpdateAsync(string id, CancellationToken cancellationToken);
+    /// <exception cref="ConcurrencyConflictException">Otra transacción retuvo las cuentas demasiado tiempo, o hubo un deadlock.</exception>
+    Task<(Account? Source, Account? Target)> LockForUpdateAsync(string sourceId, string targetId, CancellationToken cancellationToken);
 }

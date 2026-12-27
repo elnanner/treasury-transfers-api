@@ -25,3 +25,4 @@ El índice crece con cada decisión: cada ADR se agrega a esta tabla en el mismo
 | [ADR-017](ADR-017-saldo-suficiente.md) | El saldo se revisa al final y la base no admite negativos |
 | [ADR-018](ADR-018-contrato-de-errores.md) | Un solo cuerpo de error y el `code` como contrato |
 | [ADR-019](ADR-019-idempotencia.md) | Idempotencia con huella e índice único |
+| [ADR-020](ADR-020-bloqueo-de-cuentas.md) | Las cuentas se bloquean en orden y la espera tiene límite |

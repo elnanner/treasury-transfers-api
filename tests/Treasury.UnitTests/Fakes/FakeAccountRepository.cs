@@ -13,7 +13,9 @@ internal sealed class FakeAccountRepository(params Account[] accounts) : IAccoun
 
     public Task<Account?> FindReadOnlyAsync(string id, CancellationToken cancellationToken) => FindAsync(id);
 
-    public Task<Account?> FindForUpdateAsync(string id, CancellationToken cancellationToken) => FindAsync(id);
+    public async Task<(Account? Source, Account? Target)> LockForUpdateAsync(
+        string sourceId, string targetId, CancellationToken cancellationToken) =>
+        (await FindAsync(sourceId), await FindAsync(targetId));
 
     private Task<Account?> FindAsync(string id)
     {

@@ -5,7 +5,7 @@ using Treasury.Domain;
 namespace Treasury.Application.Transfers;
 
 /// <summary>
-/// Solo coordina: reconoce una operación ya registrada, busca las cuentas, le pide la transferencia al dominio y la
+/// Solo coordina: reconoce una operación ya registrada, bloquea las cuentas, le pide la transferencia al dominio y la
 /// agrega al ledger. Las reglas están en <see cref="FundsTransfer"/>; guardar y confirmar es trabajo de
 /// <c>TransactionBehavior</c>.
 /// </summary>
@@ -26,9 +26,9 @@ public sealed class CreateTransferCommandHandler(IAccountRepository accounts, IL
         var transfer = await TransferAsync(request, fingerprint, cancellationToken);
         if (!transfer.IsSuccess)
         {
-            // Entre la búsqueda y la lectura de las cuentas pudo confirmar otro pedido con este id. Si era una copia, el
-            // saldo que vació haría rechazar una transferencia que sí se hizo; si tenía otros datos, es un conflicto.
-            // Vale para cualquier rechazo, no solo el saldo.
+            // Mientras se esperaba por las cuentas pudo confirmar otro pedido con este id. Si era una copia, el saldo que
+            // vació haría rechazar una transferencia que sí se hizo; si tenía otros datos, es un conflicto. Vale para
+            // cualquier rechazo, no solo el saldo.
             return await FindRecordedAsync(request.OperationId, fingerprint, cancellationToken) ?? transfer.Error;
         }
 
@@ -57,13 +57,12 @@ public sealed class CreateTransferCommandHandler(IAccountRepository accounts, IL
     private async Task<Result<LedgerTransaction>> TransferAsync(
         CreateTransferCommand request, string fingerprint, CancellationToken cancellationToken)
     {
-        var source = await accounts.FindForUpdateAsync(request.SourceAccountId, cancellationToken);
+        var (source, target) = await accounts.LockForUpdateAsync(request.SourceAccountId, request.TargetAccountId, cancellationToken);
         if (source is null)
         {
             return Errors.AccountNotFound(request.SourceAccountId);
         }
 
-        var target = await accounts.FindForUpdateAsync(request.TargetAccountId, cancellationToken);
         if (target is null)
         {
             return Errors.AccountNotFound(request.TargetAccountId);

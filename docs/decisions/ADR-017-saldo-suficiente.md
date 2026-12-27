@@ -15,10 +15,10 @@ Además, el orden de los errores es parte del contrato: a un pedido sin `fx` ent
 ## Qué cubre la restricción y qué no
 | Cubre | No cubre |
 |---|---|
-| Un bug que calcule un saldo negativo | Dos transferencias simultáneas que leen el mismo saldo ([HU-09](../../specs/HU-09.md)) |
+| Un bug que calcule un saldo negativo | Dos transferencias simultáneas que leen el mismo saldo ([ADR-020](ADR-020-bloqueo-de-cuentas.md)) |
 | Un `UPDATE` a mano que deje una cuenta en negativo | Un saldo equivocado pero no negativo |
 
-La carrera merece el detalle. Dos pedidos simultáneos de USD 500.00 desde una cuenta con 500.00 leen el mismo saldo, pasan la regla y escriben 0.00 cada uno. La base acepta los dos, porque 0.00 es un saldo válido, y el ledger registra USD 1000 de salida. Eso lo resuelve el bloqueo de filas de la HU-09.
+La carrera merece el detalle. Sin nada que los ponga en fila, dos pedidos simultáneos de USD 500.00 desde una cuenta con 500.00 leen el mismo saldo, pasan la regla y escriben 0.00 cada uno. La base acepta los dos, porque 0.00 es un saldo válido, y el ledger registra USD 1000 de salida. Lo evita el bloqueo de las cuentas, no esta restricción.
 
 ## Alternativas
 - **El saldo dentro de `CanDebit(amount)`:** un solo método, pero habría que llamarlo después del `fx` y revisar la moneda por separado para no cambiar el orden.

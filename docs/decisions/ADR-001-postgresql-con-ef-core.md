@@ -23,4 +23,4 @@ Un solo comando levanta todo. Los tests unitarios y de arquitectura no necesitan
 
 ## Cuándo cambiaría
 - Si Docker no estuviera disponible, se puede escribir un repositorio en memoria detrás de `IAccountRepository`.
-- Con varias instancias o cambios de esquema largos, las migraciones pasarían a un paso del despliegue, con un usuario distinto del de la API.
+- Con cambios de esquema largos, las migraciones pasarían a un paso del despliegue, con un usuario distinto del de la API. Que arranquen varias instancias juntas ya está resuelto: migra una y las demás esperan ([ADR-020](ADR-020-bloqueo-de-cuentas.md)).

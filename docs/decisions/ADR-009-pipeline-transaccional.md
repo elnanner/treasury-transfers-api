@@ -16,13 +16,13 @@ El orden, de afuera hacia adentro:
 
 1. **`LoggingBehavior`** registra el inicio y cuenta el resultado final. Como es el más externo, una transferencia figura como completada solo después del commit, y un pedido que se reintentó cuenta una vez.
 2. **`ValidationBehavior`** rechaza un pedido mal formado sin abrir una transacción.
-3. **`DuplicateOperationRetryBehavior`** repite el comando una vez si otro pedido registró primero la misma operación ([ADR-019](ADR-019-idempotencia.md)). Está fuera de la transacción para que el intento que chocó se descarte entero.
-4. **`TransactionBehavior`** envuelve al handler.
+3. **`ConcurrencyRetryBehavior`** repite el comando si la base lo deshizo por un conflicto con otro, y responde 409 si no se resuelve ([ADR-020](ADR-020-bloqueo-de-cuentas.md)).
+4. **`DuplicateOperationRetryBehavior`** repite el comando una vez si otro pedido registró primero la misma operación ([ADR-019](ADR-019-idempotencia.md)). Está fuera de la transacción para que el intento que chocó se descarte entero.
+5. **`TransactionBehavior`** envuelve al handler.
 
 El handler no abre la transacción ni llama a `SaveChanges`. Las consultas no abren transacción.
 
-### Qué falta
-- **Concurrencia ([HU-09](../../specs/HU-09.md)):** todavía no se bloquean las filas. Dos transferencias simultáneas pueden leer el mismo saldo y una pisa a la otra. `SELECT … FOR UPDATE` necesita una transacción abierta antes de leer, y este orden ya la garantiza.
+El bloqueo de las cuentas (`SELECT … FOR UPDATE`) depende de este orden: necesita una transacción abierta antes de leer, y dura hasta que termina.
 
 ## Alternativas
 - **Transacción en cada handler:** explícita, pero un olvido deja dinero a medio mover.

@@ -8,7 +8,7 @@ Principios no negociables. Si una decisión de diseño los contradice, gana la c
 4. **Errores de negocio con `Result<T>`, no excepciones.** "Saldo insuficiente" es un resultado esperado, no una falla. Las excepciones quedan para bugs e infraestructura (ADR-008).
 5. **Idempotencia obligatoria.** `operationId` + huella (sha256) del payload. Mismo id y misma huella = replay; mismo id y otra huella = 409. Una operación rechazada no consume la clave. El árbitro final es un índice único en la base (ADR-019).
 6. **Atomicidad.** Débito, crédito, asientos del ledger y mensaje de outbox se confirman juntos o no se confirma nada: la transacción la maneja un behavior del pipeline, no cada handler (ADR-009).
-7. **Sin deadlocks.** Las cuentas se bloquean (`SELECT … FOR UPDATE`) siempre en orden determinístico por id.
+7. **Sin deadlocks.** Las cuentas se bloquean (`SELECT … FOR UPDATE`) siempre en orden determinístico por id (ADR-020).
 8. **El ledger es inmutable y de partida doble.** Nunca se edita ni se borra una transacción; se corrige con una contraoperación. Los asientos de cada transacción suman cero **por moneda**; las cuentas puente de cambio no son operables (ADR-011, ADR-012).
 9. **Reglas de negocio en el dominio, una sola vez.** `Account`, `Money` y `FundsTransfer` deciden; el handler solo coordina y la aplicación no repite reglas (ADR-013).
 10. **Capas con dependencias hacia adentro y un solo composition root.** Domain no conoce a nadie; Application depende de Domain; Infrastructure implementa los puertos; **Infrastructure.Bootstrap** es el único que referencia Infrastructure y arma el DI; la API no puede usar tipos de Infrastructure (lo fuerza un test) (ADR-002, ADR-006).

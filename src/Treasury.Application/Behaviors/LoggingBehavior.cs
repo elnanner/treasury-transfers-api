@@ -10,10 +10,11 @@ namespace Treasury.Application.Behaviors;
 
 /// <summary>
 /// Deja un span y el log del resultado de cada caso de uso, para que ningún handler lo repita. Una transferencia tiene
-/// sus propios eventos y su contador, y además registra el inicio. Un rechazo de negocio es Information, salvo un
-/// <c>operationId</c> reutilizado, que es Warning: señala un bug del cliente o una manipulación.
-/// Es el behavior más externo: cuando llega el resultado, la transacción ya se confirmó y el reintento por choque ya
-/// pasó. Por eso cada pedido cuenta una vez, con su resultado final, y uno cuyo commit falla no cuenta como completado.
+/// sus propios eventos y su contador, y además registra el inicio. Un rechazo de negocio es Information. Los dos
+/// conflictos son Warning: un <c>operationId</c> reutilizado señala un bug del cliente o una manipulación, y unas
+/// cuentas que no se liberan, algo que las está reteniendo.
+/// Es el behavior más externo: cuando llega el resultado, la transacción ya se confirmó y los reintentos ya
+/// pasaron. Por eso cada pedido cuenta una vez, con su resultado final, y uno cuyo commit falla no cuenta como completado.
 /// Una excepción solo marca el span como fallido y sigue su camino: la registra GlobalExceptionHandler, en la API.
 /// </summary>
 /// <remarks>
@@ -60,14 +61,9 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
             {
                 _logger.RequestHandled(requestName, outcome, elapsedMs);
             }
-            else if (!response.IsSuccess && response.Error is IdempotencyKeyReusedError reused)
-            {
-                _logger.IdempotencyConflict(reused.RecordedTransactionId, elapsedMs);
-                Telemetry.CountRejectedTransfer(outcome);
-            }
             else if (!response.IsSuccess)
             {
-                _logger.TransferRejected(outcome, elapsedMs);
+                LogRejection(response.Error, elapsedMs);
                 Telemetry.CountRejectedTransfer(outcome);
             }
             else if (isReplay)
@@ -87,6 +83,22 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
         {
             activity?.SetStatus(ActivityStatusCode.Error, exception.GetType().Name);
             throw;
+        }
+    }
+
+    private void LogRejection(Error error, double elapsedMs)
+    {
+        if (error is IdempotencyKeyReusedError reused)
+        {
+            _logger.IdempotencyConflict(reused.RecordedTransactionId, elapsedMs);
+        }
+        else if (error == Errors.ConcurrencyConflict)
+        {
+            _logger.ConcurrencyConflict(elapsedMs);
+        }
+        else
+        {
+            _logger.TransferRejected(error.Code, elapsedMs);
         }
     }
 }

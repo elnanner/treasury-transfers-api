@@ -7,6 +7,7 @@ public interface IUnitOfWork
 
     /// <summary>Envía a la base los cambios de las entidades en seguimiento, dentro de la transacción abierta.</summary>
     /// <exception cref="DuplicateOperationException">Otro pedido con el mismo <c>operationId</c> se guardó primero.</exception>
+    /// <exception cref="ConcurrencyConflictException">La base deshizo la transacción por un conflicto con otra.</exception>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 
     /// <summary>Olvida las entidades leídas, para que un reintento parta del estado actual de la base.</summary>
@@ -16,5 +17,6 @@ public interface IUnitOfWork
 /// <summary>Descartarla sin confirmar deshace todo.</summary>
 public interface IUnitOfWorkTransaction : IAsyncDisposable
 {
+    /// <exception cref="ConcurrencyConflictException">La base deshizo la transacción por un conflicto con otra.</exception>
     Task CommitAsync(CancellationToken cancellationToken);
 }

@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 
@@ -73,6 +74,68 @@ public sealed class StartupTests(PostgresFixture postgres)
         await using var count = new NpgsqlCommand("SELECT count(*) FROM accounts", connection);
         // Las 5 de clientes y las 3 cuentas puente.
         Assert.Equal(8L, await count.ExecuteScalarAsync());
+    }
+
+    // EF suelta su bloqueo entre una migración y otra: sin uno propio, dos réplicas aplican la misma y una se cae.
+    [Fact]
+    public async Task Replicas_that_start_together_on_an_empty_database_all_start()
+    {
+        var connectionString = postgres.NewDatabase();
+        await PostgresFixture.CreateDatabaseAsync(connectionString);
+        TreasuryFactory[] replicas = [new(connectionString), new(connectionString), new(connectionString)];
+
+        var clients = await Task.WhenAll(replicas.Select(replica => Task.Run(replica.CreateClient)));
+
+        foreach (var (replica, client) in replicas.Zip(clients))
+        {
+            Assert.Contains("10000.00", await client.GetStringAsync("/accounts/ACC-USD-1"), StringComparison.Ordinal);
+            Assert.DoesNotContain(replica.LoggedEvents, e => e.Level >= LogLevel.Warning);
+            await replica.DisposeAsync();
+        }
+    }
+
+    // La réplica que espera a que otra migre espera lo que haga falta: el límite es de las transferencias.
+    [Fact]
+    public async Task Starting_waits_for_another_replica_that_is_migrating_beyond_the_lock_timeout()
+    {
+        var connectionString = postgres.NewDatabase();
+        await using (var first = new TreasuryFactory(connectionString))
+        {
+            using var _ = first.CreateClient();
+        }
+
+        await using var migrating = new NpgsqlConnection(connectionString);
+        await migrating.OpenAsync();
+        await using var transaction = await migrating.BeginTransactionAsync();
+        // El bloqueo que toma EF para migrar.
+        await using (var hold = new NpgsqlCommand("LOCK TABLE \"__EFMigrationsHistory\" IN ACCESS EXCLUSIVE MODE", migrating))
+        {
+            await hold.ExecuteNonQueryAsync();
+        }
+
+        await using var replica = new TreasuryFactory(connectionString, lockTimeout: "00:00:00.100");
+        var start = Task.Run(replica.CreateClient);
+        await Task.Delay(TimeSpan.FromSeconds(1.5));
+        var waited = !start.IsCompleted;
+        await transaction.CommitAsync();
+        using var client = await start;
+
+        Assert.True(waited);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+        // Tampoco un reintento de la migración (1009).
+        Assert.DoesNotContain(replica.LoggedEvents, e => e.Level >= LogLevel.Warning);
+    }
+
+    [Theory]
+    [InlineData("Database:MaxPoolSize", "0")]
+    [InlineData("Database:LockTimeout", "00:00:00")] // para PostgreSQL, 0 es esperar sin límite
+    public async Task Invalid_database_settings_stop_the_start(string setting, string value)
+    {
+        await using var factory = new TreasuryFactory(postgres.NewDatabase()).WithWebHostBuilder(builder => builder.UseSetting(setting, value));
+
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+
+        Assert.Contains(setting, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

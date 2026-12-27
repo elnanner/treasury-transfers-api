@@ -5,7 +5,7 @@ Quien integra la API tiene que decidir solo qué hacer ante un rechazo: fondear 
 
 ## Decisión
 - **Todo error responde `{ code, message, traceId }`.** El `code` es estable y es lo que se programa; el `message` es para personas y puede cambiar; el `traceId` es el de los logs.
-- **El HTTP agrupa la causa:** `400` el pedido está mal armado, `404` no existe, `409` choca con uno anterior, `422` el pedido está bien pero el estado de las cuentas lo impide (saldo, congelamiento, moneda), `500` falla nuestra. Saldo insuficiente es `422` y no `400`: el mismo pedido puede aceptarse después de fondear la cuenta.
+- **El HTTP agrupa la causa:** `400` el pedido está mal armado, `404` no existe, `409` choca con otro pedido, `422` el pedido está bien pero el estado de las cuentas lo impide (saldo, congelamiento, moneda), `500` falla nuestra. Saldo insuficiente es `422` y no `400`: el mismo pedido puede aceptarse después de fondear la cuenta.
 - **`INVALID_REQUEST` es solo para un cuerpo que no se puede leer:** vacío, JSON mal formado, un tipo inválido o un número fuera de rango. Un campo ausente o en `null` conserva su código (`INVALID_AMOUNT`, `INVALID_CURRENCY`, etc.).
 - **Los errores del protocolo HTTP conservan su status,** con códigos propios: `ROUTE_NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405, con el header `Allow`), `PAYLOAD_TOO_LARGE` (413) y `UNSUPPORTED_MEDIA_TYPE` (415). Se arman con `InvalidModelStateResponseFactory`, `UseStatusCodePages` y el `IExceptionHandler`, sin middleware propio, y se registran como Information (evento 1012).
 - **`/health` queda fuera del contrato:** lo leen orquestadores y ya trae su cuerpo (`Healthy` o `Unhealthy`).

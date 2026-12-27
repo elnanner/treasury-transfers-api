@@ -8,7 +8,11 @@ using Microsoft.Extensions.Logging;
 namespace Treasury.IntegrationTests;
 
 /// <summary>Levanta la API real, con su arranque y sus migraciones, contra la base indicada.</summary>
-public sealed class TreasuryFactory(string connectionString, string environment = "Production", Action<IServiceCollection>? configureServices = null)
+public sealed class TreasuryFactory(
+    string connectionString,
+    string environment = "Production",
+    Action<IServiceCollection>? configureServices = null,
+    string? lockTimeout = null)
     : WebApplicationFactory<Program>
 {
     private readonly EventRecorder _events = new();
@@ -20,6 +24,11 @@ public sealed class TreasuryFactory(string connectionString, string environment 
         builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:Treasury", connectionString);
         builder.UseSetting("Database:StartupRetryDelay", "00:00:00");
+        if (lockTimeout is not null)
+        {
+            builder.UseSetting("Database:LockTimeout", lockTimeout);
+        }
+
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<ILoggerProvider>(_events);

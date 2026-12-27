@@ -23,15 +23,22 @@ public sealed class PostgresFixture : IAsyncLifetime
             ConnectionPruningInterval = 1,
         }.ConnectionString;
 
+    /// <summary>Crea la base vacía, como la deja Docker Compose antes del primer arranque de la API.</summary>
+    public static Task CreateDatabaseAsync(string connectionString) =>
+        ExecuteOnServerAsync(connectionString, database => $"CREATE DATABASE {database}");
+
     /// <summary>Simula una base que deja de estar mientras la API corre.</summary>
-    public static async Task DropDatabaseAsync(string connectionString)
+    public static Task DropDatabaseAsync(string connectionString) =>
+        ExecuteOnServerAsync(connectionString, database => $"DROP DATABASE {database} WITH (FORCE)");
+
+    private static async Task ExecuteOnServerAsync(string connectionString, Func<string?, string> sql)
     {
         var builder = new NpgsqlConnectionStringBuilder(connectionString);
         var database = builder.Database;
         builder.Database = "postgres";
         await using var connection = new NpgsqlConnection(builder.ConnectionString);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand($"DROP DATABASE {database} WITH (FORCE)", connection);
+        await using var command = new NpgsqlCommand(sql(database), connection);
         await command.ExecuteNonQueryAsync();
     }
 }

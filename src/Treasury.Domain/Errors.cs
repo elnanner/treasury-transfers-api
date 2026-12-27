@@ -60,6 +60,14 @@ public static class Errors
     public static Error InsufficientFunds(string id) =>
         new("INSUFFICIENT_FUNDS", $"Account '{id}' does not have enough funds.", ErrorKind.Unprocessable);
 
+    // "This attempt": otra copia del mismo pedido pudo retener las cuentas y terminar bien. Con el mismo id, el reintento
+    // devuelve esa transferencia en vez de repetirla.
+    public static Error ConcurrencyConflict { get; } =
+        new(
+            "CONCURRENCY_CONFLICT",
+            "The accounts were busy with other transfers. This attempt moved no money: retry it with the same operationId.",
+            ErrorKind.Conflict);
+
     public static Error CurrencyMismatch(string accountId, Currency accountCurrency, Currency currency) =>
         new("CURRENCY_MISMATCH", $"Account '{accountId}' operates in {accountCurrency}, not in {currency}.", ErrorKind.Unprocessable);
 }

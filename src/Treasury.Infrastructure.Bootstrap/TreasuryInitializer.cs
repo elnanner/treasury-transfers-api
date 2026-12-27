@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -11,9 +13,13 @@ public static partial class TreasuryInitializer
 {
     private const int MaxAttempts = 5;
 
+    // Un número cualquiera, igual en todas las instancias y en todas las versiones.
+    private const long MigrationLockKey = 7_265_317_709;
+
     /// <summary>
-    /// Aplica las migraciones pendientes. Reintenta solo fallas transitorias (la base todavía está arrancando); si no
-    /// puede, lo registra como Critical y relanza para que la aplicación no arranque sin un libro de saldos confiable.
+    /// Aplica las migraciones pendientes, de a una instancia por vez. Reintenta solo fallas transitorias (la base todavía
+    /// está arrancando); si no puede, lo registra como Critical y relanza para que la aplicación no arranque sin un libro
+    /// de saldos confiable.
     /// </summary>
     public static async Task InitializeTreasuryAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
@@ -32,7 +38,7 @@ public static partial class TreasuryInitializer
             {
                 try
                 {
-                    await database.MigrateAsync(cancellationToken);
+                    await MigrateAsync(database, cancellationToken);
                     return;
                 }
                 catch (Exception exception) when (attempt < MaxAttempts && IsTransient(exception))
@@ -47,6 +53,31 @@ public static partial class TreasuryInitializer
             LogMigrationFailed(logger, exception);
             throw;
         }
+    }
+
+    // EF bloquea cada migración por separado, pero lee una sola vez cuáles faltan: con varias pendientes, dos instancias
+    // que arrancan juntas aplicarían la misma y una se caería. Este bloqueo cubre todas, y la que espera encuentra la base
+    // al día. Va en una conexión sin pool: cerrarla lo suelta, también si la migración falla o el proceso se corta.
+    private static async Task MigrateAsync(DatabaseFacade database, CancellationToken cancellationToken)
+    {
+        var creator = database.GetService<IRelationalDatabaseCreator>();
+        if (!await creator.ExistsAsync(cancellationToken))
+        {
+            await creator.CreateAsync(cancellationToken);
+        }
+
+        var connectionString = new NpgsqlConnectionStringBuilder(database.GetConnectionString()) { Pooling = false }.ConnectionString;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var migrationLock = new NpgsqlCommand("SELECT pg_advisory_lock($1)", connection)
+        {
+            // Sin límite: lo que tarde la otra instancia en migrar.
+            CommandTimeout = 0,
+            Parameters = { new NpgsqlParameter { Value = MigrationLockKey } },
+        };
+        await migrationLock.ExecuteNonQueryAsync(cancellationToken);
+
+        await database.MigrateAsync(cancellationToken);
     }
 
     // EF puede envolver la excepción de Npgsql, por eso se recorre la cadena.

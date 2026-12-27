@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Treasury.Application.Abstractions;
 using Treasury.Application.Behaviors;
 using Treasury.Infrastructure.Persistence;
@@ -30,12 +31,12 @@ public static class TreasuryServiceCollectionExtensions
 
     private static IServiceCollection AddPersistence(this IServiceCollection services, IConfiguration configuration)
     {
+        services.AddSingleton(_ => ReadDatabaseSettings(configuration));
+
         // DbContext y repositorios son Scoped: cada pedido tiene los suyos y no comparte saldos leídos con otro.
-        services.AddDbContext<TreasuryDbContext>(options =>
+        services.AddDbContext<TreasuryDbContext>((provider, options) =>
             options
-                .UseNpgsql(configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } connectionString
-                    ? connectionString
-                    : throw new InvalidOperationException($"Missing configuration 'ConnectionStrings:{ConnectionStringName}'."))
+                .UseNpgsql(BuildConnectionString(configuration, provider.GetRequiredService<DatabaseSettings>()))
                 // EF registra estas fallas y además lanza la excepción, que se registra una sola vez donde se atiende:
                 // GlobalExceptionHandler en un pedido, TreasuryInitializer al arrancar. En Debug siguen disponibles.
                 // Sin esto, crear una base vacía muestra un Error por __EFMigrationsHistory, que todavía no existe.
@@ -56,6 +57,24 @@ public static class TreasuryServiceCollectionExtensions
         return services;
     }
 
+    // Npgsql abre hasta 100 conexiones y PostgreSQL admite 100 en total: con la API sola ya se rechazaban pedidos. Se aplica
+    // acá para que el tope no dependa de quien escriba la connection string.
+    private static string BuildConnectionString(IConfiguration configuration, DatabaseSettings settings) =>
+        configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } connectionString
+            ? new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = settings.MaxPoolSize }.ConnectionString
+            : throw new InvalidOperationException($"Missing configuration 'ConnectionStrings:{ConnectionStringName}'.");
+
+    private static DatabaseSettings ReadDatabaseSettings(IConfiguration configuration)
+    {
+        var maxPoolSize = configuration.GetValue<int>("Database:MaxPoolSize");
+        var lockTimeout = configuration.GetValue<TimeSpan>("Database:LockTimeout");
+
+        // Un límite menor a 1 ms se enviaría como 0, que para PostgreSQL es esperar para siempre.
+        return maxPoolSize < 1 ? throw new InvalidOperationException("'Database:MaxPoolSize' must be at least 1.")
+            : lockTimeout < TimeSpan.FromMilliseconds(1) ? throw new InvalidOperationException("'Database:LockTimeout' must be at least 1 ms.")
+            : new DatabaseSettings(maxPoolSize, lockTimeout);
+    }
+
     private static IServiceCollection AddMediator(this IServiceCollection services) =>
         services.AddDispatchR(options =>
         {
@@ -67,6 +86,7 @@ public static class TreasuryServiceCollectionExtensions
             [
                 typeof(LoggingBehavior<,>),
                 typeof(ValidationBehavior<,>),
+                typeof(ConcurrencyRetryBehavior<,>),
                 typeof(DuplicateOperationRetryBehavior<,>),
                 typeof(TransactionBehavior<,>),
             ];

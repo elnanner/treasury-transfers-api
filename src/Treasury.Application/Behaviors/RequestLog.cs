@@ -31,4 +31,10 @@ internal static partial class RequestLog
 
     [LoggerMessage(1006, LogLevel.Information, "Another request recorded the same operation first; retrying")]
     public static partial void DuplicateOperationRetried(this ILogger logger);
+
+    [LoggerMessage(1013, LogLevel.Warning, "Rolled back by a deadlock or serialization conflict; retry {Retry} of {MaxRetries}")]
+    public static partial void ConcurrencyConflictRetried(this ILogger logger, int retry, int maxRetries);
+
+    [LoggerMessage(1014, LogLevel.Warning, "Transfer gave up because of concurrent transactions on the same accounts, in {ElapsedMs:0.0} ms")]
+    public static partial void ConcurrencyConflict(this ILogger logger, double elapsedMs);
 }

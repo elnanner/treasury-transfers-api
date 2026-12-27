@@ -85,13 +85,14 @@ public sealed class IdempotencyTests : IAsyncLifetime
         Assert.Equal("10500.0000 0.0000 1", await MoneyAsync());
     }
 
-    // Caso 1: las dos copias llegan a guardar. B ya leyó todo y está por escribir cuando A confirma.
+    // Caso 1: las dos copias llegan a guardar. B ya buscó la operación y está por bloquear las cuentas cuando A confirma.
+    // El saldo alcanza para las dos, así que ninguna regla frena a B: solo la frena el índice único.
     [Fact]
     public async Task Loser_of_the_unique_index_race_answers_200_with_the_winner()
     {
         using var client = _factory.CreateClient();
         HttpResponseMessage? winner = null;
-        _gate.BeforeFirst("INSERT INTO ledger_transactions", async () => winner = await PostAsync(client));
+        _gate.BeforeFirst("FROM accounts", async () => winner = await PostAsync(client));
 
         using var loser = await PostAsync(client);
 
@@ -104,8 +105,8 @@ public sealed class IdempotencyTests : IAsyncLifetime
         winner.Dispose();
     }
 
-    // Caso 2: B busca la operación y no la encuentra, A confirma, y recién entonces B lee las cuentas. El rechazo que
-    // sacaría de esa lectura es falso: la transferencia se hizo.
+    // Caso 2: B busca la operación y no la encuentra, A confirma, y recién entonces B lee las cuentas. Es lo habitual con
+    // el bloqueo: B espera la fila que tiene A. El rechazo que sacaría de esa lectura es falso: la transferencia se hizo.
     [Theory]
     [InlineData("INSUFFICIENT_FUNDS", null)]
     [InlineData("ACCOUNT_FROZEN", "UPDATE accounts SET status = 'Frozen' WHERE id = 'ACC-USD-2'")]
@@ -184,13 +185,13 @@ public sealed class IdempotencyTests : IAsyncLifetime
         AssertOnlyWarningIsTheConflict(recorded);
     }
 
-    // Las dos llegan a guardar: B ya leyó todo y está por escribir cuando A confirma. Choca el índice único.
+    // Las dos llegan a guardar: B ya buscó y está por bloquear las cuentas cuando A confirma. Choca el índice único.
     [Fact]
     public async Task Loser_of_the_unique_index_race_with_another_payload_answers_409()
     {
         using var client = _factory.CreateClient();
         HttpResponseMessage? winner = null;
-        _gate.BeforeFirst("INSERT INTO ledger_transactions", async () => winner = await PostAsync(client, amount: "100"));
+        _gate.BeforeFirst("FROM accounts", async () => winner = await PostAsync(client, amount: "100"));
 
         using var loser = await PostAsync(client, amount: "5000");
 
@@ -199,6 +200,24 @@ public sealed class IdempotencyTests : IAsyncLifetime
         Assert.Equal("9900.0000 600.0000 1", await MoneyAsync());
         Assert.Equal([1001, 1001, 1002, 1006, 1005], TransferEvents());
         AssertOnlyWarningIsTheConflict((await winner.Content.ReadFromJsonAsync<TransferBody>())!.Id);
+        winner.Dispose();
+    }
+
+    // Entre otras dos cuentas no hay ninguna fila en común: el bloqueo no pone en fila a los dos pedidos, y A puede
+    // confirmar cuando B ya bloqueó las suyas y está por escribir.
+    [Fact]
+    public async Task Loser_of_the_unique_index_race_between_other_accounts_answers_409()
+    {
+        using var client = _factory.CreateClient();
+        HttpResponseMessage? winner = null;
+        _gate.BeforeFirst("INSERT INTO ledger_transactions", async () => winner = await PostAsync(client, target: "ACC-ARS-1", fx: "1000"));
+
+        using var loser = await PostAsync(client, "ACC-USD-2", "ACC-CLP-1", fx: "950");
+
+        Assert.Equal(HttpStatusCode.Created, winner!.StatusCode);
+        await AssertKeyReusedAsync(loser);
+        Assert.Equal("9900.0000 500.0000 1", await MoneyAsync());
+        Assert.Equal([1001, 1001, 1002, 1006, 1005], TransferEvents());
         winner.Dispose();
     }
 

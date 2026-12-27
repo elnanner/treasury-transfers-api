@@ -12,7 +12,25 @@ public sealed class AccountRepository(TreasuryDbContext dbContext) : IAccountRep
     public Task<Account?> FindReadOnlyAsync(string id, CancellationToken cancellationToken) =>
         CustomerAccounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
 
+    // Siempre por id: A→B y B→A piden primero la misma fila, y nunca se esperan en círculo. Las cuentas no se leen antes,
+    // porque EF devolvería esa copia vieja en vez del saldo ya bloqueado. El filtro va en el mismo SQL: si se agregara con
+    // Where, EF dejaría el FOR UPDATE en una subconsulta y bloquearía también las puentes.
     // Con seguimiento: SaveChanges actualiza solo las columnas que cambiaron, sin llamar a Update().
-    public Task<Account?> FindForUpdateAsync(string id, CancellationToken cancellationToken) =>
-        CustomerAccounts.SingleOrDefaultAsync(a => a.Id == id, cancellationToken);
+    public async Task<(Account? Source, Account? Target)> LockForUpdateAsync(
+        string sourceId, string targetId, CancellationToken cancellationToken)
+    {
+        string[] ids = [sourceId, targetId];
+        try
+        {
+            var locked = await dbContext.Accounts
+                .FromSql($"SELECT * FROM accounts WHERE id = ANY({ids}) AND kind = {nameof(AccountKind.Customer)} ORDER BY id FOR UPDATE")
+                .ToListAsync(cancellationToken);
+
+            return (locked.SingleOrDefault(a => a.Id == sourceId), locked.SingleOrDefault(a => a.Id == targetId));
+        }
+        catch (Exception exception) when (PostgresConflict.TryTranslate(exception, out var conflict))
+        {
+            throw conflict;
+        }
+    }
 }

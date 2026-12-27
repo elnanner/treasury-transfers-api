@@ -2,7 +2,7 @@
 
 API de tesorería para mover dinero entre cuentas internas. Está hecha con .NET 10 y PostgreSQL.
 
-**Qué funciona hoy:** transferir entre cuentas, de la misma moneda o convirtiendo con un tipo de cambio, reintentar un pedido sin mover el dinero dos veces, y consultar saldos. Antes de probar otros casos, mirá [qué falta todavía](#qué-falta-todavía).
+**Qué funciona hoy:** transferir entre cuentas, de la misma moneda o convirtiendo con un tipo de cambio, reintentar un pedido sin mover el dinero dos veces, y consultar saldos. Los saldos quedan bien aunque lleguen muchas transferencias a la vez.
 
 ## Requisitos
 
@@ -350,6 +350,64 @@ docker compose exec db psql -U treasury_app -d treasury -c "SELECT currency, SUM
 
 La suma de los asientos de cada cuenta puente es la posición de cambio: después de estos ejemplos, `FX-BRIDGE-USD` suma +101 (dólares comprados), `FX-BRIDGE-ARS` −100000 y `FX-BRIDGE-CLP` −950 (pesos entregados).
 
+### Muchas transferencias a la vez
+
+`ACC-USD-2` recibe USD 500.00 y después le piden cien transferencias simultáneas de USD 10.00. Alcanza para cincuenta (Git Bash, Linux o macOS):
+
+```bash
+lote=$(printf '%08x' $(date +%s))
+transferir() {
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/transfers \
+    -H "Content-Type: application/json" \
+    -d "{\"operationId\":\"$lote-0000-4000-8000-$(printf '%012d' $1)\",\"sourceAccountId\":\"$2\",\"targetAccountId\":\"$3\",\"amount\":$4,\"currency\":\"USD\"}"
+}
+transferir 0 ACC-USD-1 ACC-USD-2 500.00
+for i in $(seq 1 100); do transferir $i ACC-USD-2 ACC-USD-1 10.00 & done | sort | uniq -c
+```
+
+```
+201
+     50 201
+     50 422
+```
+
+El primer `201` son los USD 500.00. Los cincuenta rechazos son `INSUFFICIENT_FUNDS`, y los saldos vuelven a donde estaban. Para comprobar que no se perdió nada, a cada saldo se le restan sus asientos, y tiene que dar el [saldo inicial](#consultar-una-cuenta):
+
+```bash
+docker compose exec db psql -U treasury_app -d treasury -c "SELECT a.id, a.balance, a.balance - COALESCE(SUM(CASE e.direction WHEN 'Credit' THEN e.amount ELSE -e.amount END), 0) AS saldo_inicial FROM accounts a LEFT JOIN ledger_entries e ON e.account_id = a.id WHERE a.kind = 'Customer' GROUP BY a.id ORDER BY a.id"
+```
+
+```
+     id     |   balance    | saldo_inicial
+------------+--------------+---------------
+ ACC-ARS-1  | 1100000.0000 |  1000000.0000
+ ACC-CLP-1  |     950.0000 |        0.0000
+ ACC-FROZEN |    9999.0000 |     9999.0000
+ ACC-USD-1  |   10399.0000 |    10000.0000
+ ACC-USD-2  |       0.0000 |      500.0000
+(5 rows)
+```
+
+Las transferencias de una misma cuenta se hacen de a una ([cómo](docs/decisions/ADR-020-bloqueo-de-cuentas.md)). Si una cuenta sigue ocupada después de unos segundos, la respuesta es `409 CONCURRENCY_CONFLICT`. Para verlo, este comando la retiene durante 10 segundos:
+
+```bash
+docker compose exec db psql -U treasury_app -d treasury -c "BEGIN" -c "SELECT id FROM accounts WHERE id = 'ACC-USD-1' FOR UPDATE" -c "SELECT pg_sleep(10)" -c "ROLLBACK"
+```
+
+Mientras corre, en otra terminal:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a32","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100.00,"currency":"USD"}'
+```
+
+```json
+{"code":"CONCURRENCY_CONFLICT","message":"The accounts were busy with other transfers. This attempt moved no money: retry it with the same operationId.","traceId":"f8cd854491ca70b9aa50452ec8dac702"}
+```
+
+Ese intento no movió dinero. Cuando termine el primer comando, el mismo `curl` responde `201`.
+
 ### Errores
 
 Todo error responde `{ "code", "message", "traceId" }`. Programá contra `code`, que no cambia; `message` es para personas y puede cambiar ([por qué](docs/decisions/ADR-018-contrato-de-errores.md)).
@@ -359,7 +417,8 @@ Todo error responde `{ "code", "message", "traceId" }`. Programá contra `code`,
 | 400 | El pedido está mal armado | `INVALID_REQUEST`, `INVALID_OPERATION_ID`, `INVALID_ACCOUNT_ID`, `SAME_ACCOUNT`, `INVALID_CURRENCY`, `INVALID_AMOUNT`, `FX_REQUIRED`, `FX_NOT_ALLOWED`, `INVALID_FX` |
 | 404 | No existe | `ACCOUNT_NOT_FOUND`, `ROUTE_NOT_FOUND` |
 | 405 | La ruta no admite ese método (mirá el header `Allow`) | `METHOD_NOT_ALLOWED` |
-| 409 | El `operationId` ya se usó para otro pedido | `IDEMPOTENCY_KEY_REUSED` |
+| 409 | El `operationId` ya se usó para otro pedido. **No lo reintentes:** corregí el pedido | `IDEMPOTENCY_KEY_REUSED` |
+| 409 | Las cuentas estaban ocupadas y ese intento no movió dinero. **Reintentalo** con el mismo `operationId` | `CONCURRENCY_CONFLICT` |
 | 413 | El cuerpo supera el límite del servidor (unos 30 MB) | `PAYLOAD_TOO_LARGE` |
 | 415 | El cuerpo no se envió como `application/json` | `UNSUPPORTED_MEDIA_TYPE` |
 | 422 | El pedido está bien, pero las cuentas no lo permiten | `ACCOUNT_FROZEN`, `CURRENCY_MISMATCH`, `AMOUNT_TOO_SMALL`, `INSUFFICIENT_FUNDS` |
@@ -396,14 +455,6 @@ El documento OpenAPI está en <http://localhost:8080/openapi/v1.json>, con los c
 ### Pedidos listos para usar
 
 Los mismos pedidos están en [Treasury.Api.http](src/Treasury.Api/Treasury.Api.http), para ejecutarlos desde Visual Studio. Apunta al puerto 8080 de Docker; el archivo indica qué línea cambiar si la API corre con F5.
-
-### Qué falta todavía
-
-Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno se resuelve en su historia:
-
-| Caso | Qué pasa hoy | Se resuelve en |
-|---|---|---|
-| Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal, y una cuenta puede entregar más de lo que tenía: dos pedidos a la vez por todo el saldo se aceptan los dos | [HU-09](specs/HU-09.md) |
 
 ## Apagar
 

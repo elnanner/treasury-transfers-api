@@ -20,7 +20,9 @@ public sealed class OpenApiTests(PostgresFixture postgres)
         Assert.Equal(
             ["200", "201", "400", "404", "409", "413", "415", "422", "500"],
             responses.EnumerateObject().Select(r => r.Name));
-        Assert.Equal("IDEMPOTENCY_KEY_REUSED", responses.GetProperty("409").GetProperty("description").GetString());
+        // Los dos 409 piden lo contrario: el documento tiene que decir cuál se reintenta.
+        var conflict = responses.GetProperty("409").GetProperty("description").GetString();
+        Assert.Matches("IDEMPOTENCY_KEY_REUSED: .*Do not retry.* CONCURRENCY_CONFLICT: .*Retry with the same operationId", conflict);
         Assert.Contains("INSUFFICIENT_FUNDS", responses.GetProperty("422").GetProperty("description").GetString(), StringComparison.Ordinal);
 
         Assert.True(responses.GetProperty("200").GetProperty("headers").TryGetProperty("Idempotent-Replayed", out _));
