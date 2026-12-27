@@ -14,7 +14,7 @@ Cuando alguien pregunta qué pasó con una operación, hay que poder seguirla de
 - **Cada falla se registra una vez,** donde se atiende: `GlobalExceptionHandler` en un pedido (1007) y `TreasuryInitializer` al arrancar (1008). EF Core también registra las suyas antes de lanzar la excepción; esos eventos pasan a Debug, incluido el de un `COMMIT` fallido. Así, crear una base vacía no muestra un Error por la tabla de migraciones que todavía no existe. Un pedido que se rechaza antes de llegar a un caso de uso (ruta, método, formato, tamaño o cuerpo ilegible) es Information (1012), no Error ([ADR-018](ADR-018-contrato-de-errores.md)).
 - **La respuesta de error incluye el `traceId`,** nunca el detalle. Es igual en Development.
 - `/health` no genera trazas: se llama cada pocos segundos y taparía las útiles.
-- **El healthcheck de Docker usa readiness** (`/health`, que consulta la base) y no `/health/live`: el estado del contenedor dice si la API puede atender pedidos, y Docker Compose no reinicia un contenedor por estar `unhealthy`. Se registra cuando la base deja de responder (1010, Warning) y cuando vuelve (1011), no cada consulta.
+- **El healthcheck de Docker usa readiness** (`/health`, que consulta la base con una conexión propia, fuera del pool: [ADR-020](ADR-020-bloqueo-de-cuentas.md)) y no `/health/live`: el estado del contenedor dice si la API puede atender pedidos, y Docker Compose no reinicia un contenedor por estar `unhealthy`. Se registra cuando la base deja de responder (1010, Warning) y cuando vuelve (1011), no cada consulta.
 
 El destino de referencia es Dynatrace, que acepta OTLP solo con `http/protobuf` y métricas delta. El ejemplo está en [.env.example](../../.env.example). No se probó contra una cuenta real.
 

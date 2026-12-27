@@ -1,9 +1,14 @@
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using Treasury.Infrastructure.Persistence;
 
 namespace Treasury.Infrastructure.Bootstrap;
 
+/// <summary>
+/// Pregunta si PostgreSQL responde, con una conexión fuera del pool. Con una del pool, una cuenta trabada que ocupe todas
+/// haría figurar caída a una base que está bien.
+/// </summary>
 internal sealed class DatabaseHealthCheck(TreasuryDbContext dbContext, DatabaseAvailability availability) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
@@ -11,7 +16,15 @@ internal sealed class DatabaseHealthCheck(TreasuryDbContext dbContext, DatabaseA
         var isReachable = false;
         try
         {
-            isReachable = await dbContext.Database.CanConnectAsync(cancellationToken);
+            await using var connection = dbContext.Database.CreateUnpooledConnection();
+            await connection.OpenAsync(cancellationToken);
+            await using var command = new NpgsqlCommand("SELECT 1", connection);
+            await command.ExecuteScalarAsync(cancellationToken);
+            isReachable = true;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Sin base, el nombre no se resuelve, la conexión se rechaza o PostgreSQL la corta: la respuesta es la misma.
         }
         finally
         {

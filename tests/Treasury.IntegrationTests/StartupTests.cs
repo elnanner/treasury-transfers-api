@@ -1,7 +1,10 @@
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
+using Treasury.Infrastructure.Persistence;
 
 namespace Treasury.IntegrationTests;
 
@@ -30,6 +33,28 @@ public sealed class StartupTests(PostgresFixture postgres)
         using var client = factory.CreateClient();
 
         Assert.DoesNotContain(factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+    }
+
+    // Una cuenta trabada puede dejar todas las conexiones esperando. La base está bien: la API no tiene que figurar caída.
+    [Fact]
+    public async Task Ready_is_200_while_every_pooled_connection_is_busy()
+    {
+        await using var factory = new TreasuryFactory(postgres.NewDatabase());
+        using var client = factory.CreateClient();
+        var scopes = Enumerable.Range(0, 20).Select(_ => factory.Services.CreateAsyncScope()).ToArray();
+        foreach (var scope in scopes)
+        {
+            await scope.ServiceProvider.GetRequiredService<TreasuryDbContext>().Database.OpenConnectionAsync();
+        }
+
+        using var ready = await client.GetAsync("/health/ready");
+
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        Assert.DoesNotContain(factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
+        foreach (var scope in scopes)
+        {
+            await scope.DisposeAsync();
+        }
     }
 
     [Fact]

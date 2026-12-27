@@ -66,8 +66,7 @@ public static partial class TreasuryInitializer
             await creator.CreateAsync(cancellationToken);
         }
 
-        var connectionString = new NpgsqlConnectionStringBuilder(database.GetConnectionString()) { Pooling = false }.ConnectionString;
-        await using var connection = new NpgsqlConnection(connectionString);
+        await using var connection = database.CreateUnpooledConnection();
         await connection.OpenAsync(cancellationToken);
         await using var migrationLock = new NpgsqlCommand("SELECT pg_advisory_lock($1)", connection)
         {

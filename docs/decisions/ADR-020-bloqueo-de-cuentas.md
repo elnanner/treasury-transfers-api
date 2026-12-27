@@ -56,7 +56,9 @@ Ninguna transferencia pisa a otra ni gasta un saldo ajeno, y el cliente siempre 
 - Las transferencias de una misma cuenta van de a una. En las pruebas, cada una ocupó la fila unos 5 ms.
 - Una consulta más por transferencia, para fijar el límite. Va antes del bloqueo, así que no alarga la fila.
 - Los 3 s valen para cada espera, no para el pedido entero. Quien no es el primero de la fila puede esperar dos veces por la misma cuenta: medido con un límite de 1 s, tardó 1,9 s.
-- **Una cuenta trabada puede demorar a las demás.** Si algo la retiene, los pedidos que la esperan pueden ocupar las 20 conexiones. Con una cola larga, `/health` tampoco consigue una y responde `Unhealthy`, y el log dice que la base no responde (1010) aunque esté bien. Se comprobó con 120 pedidos contra una cuenta retenida; al soltarla, volvió solo.
+- **Una cuenta trabada puede demorar a las demás.** Si algo la retiene, los pedidos que la esperan pueden ocupar las 20 conexiones, y las otras transferencias esperan un lugar.
+- `/health` no compite por ese lugar: abre una conexión propia, fuera del pool, y la cierra. Si usara el pool, una cuenta trabada haría figurar caída a una base que está bien. Se comprobó con 120 pedidos contra una cuenta retenida: respondió 200 en 10 ms.
+- A cambio, cada consulta a `/health` abre una conexión real, que no cuenta en el tope de 20. Con 300 consultas simultáneas a una API recién arrancada se alcanzó el límite de PostgreSQL y 5 respondieron 503; las 40 transferencias que corrían a la vez se aplicaron todas. Un orquestador pregunta cada varios segundos, no de a cientos.
 - Si no se libera ninguna conexión en 15 s, la respuesta es 500, igual que con la base caída.
 - **Sigue abierto un caso del ADR-019,** con el mismo id para dos pedidos entre cuentas distintas. No comparten ninguna fila, así que no se esperan.
 
@@ -64,6 +66,7 @@ Ninguna transferencia pisa a otra ni gasta un saldo ajeno, y el cliente siempre 
 - Los tests de ráfaga, cruce y sobregiro comparan, cuenta por cuenta, el saldo inicial más los asientos con el saldo final.
 - Se comprobó que fallan sin `FOR UPDATE`, sin el orden por id y con un pool de 100.
 - Otros provocan un deadlock con otro proceso, una espera agotada y un conflicto en el `COMMIT`.
+- Un test ocupa las 20 conexiones y comprueba que `/health/ready` sigue respondiendo 200.
 - Un test arranca tres instancias juntas sobre una base vacía, y otro retiene el bloqueo de las migraciones más tiempo que el límite.
 
 ## Cuándo cambiaría
