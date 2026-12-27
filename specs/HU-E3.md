@@ -1,4 +1,4 @@
-# HU-E3: Inbox idempotente (extensión)
+# HU-E3: Inbox idempotente (extensión, fuera del alcance del enunciado)
 
 **Como** equipo de contabilidad **quiero** que el consumidor procese cada evento una sola vez aunque llegue duplicado **para** no contabilizar dos veces la misma transferencia.
 

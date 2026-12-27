@@ -17,6 +17,9 @@ public static class TreasuryServiceCollectionExtensions
 {
     public const string ConnectionStringName = "Treasury";
 
+    // El título tiene que ser igual al del README: lo comprueba un test.
+    private const string LocalRunHelp = "See README.md, section \"Desde el IDE: F5 o dotnet run\".";
+
     public static IServiceCollection AddTreasury(this IServiceCollection services, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
@@ -59,10 +62,26 @@ public static class TreasuryServiceCollectionExtensions
 
     // Npgsql abre hasta 100 conexiones y PostgreSQL admite 100 en total: con la API sola ya se rechazaban pedidos. Se aplica
     // acá para que el tope no dependa de quien escriba la connection string.
-    private static string BuildConnectionString(IConfiguration configuration, DatabaseSettings settings) =>
-        configuration.GetConnectionString(ConnectionStringName) is { Length: > 0 } connectionString
-            ? new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = settings.MaxPoolSize }.ConnectionString
-            : throw new InvalidOperationException($"Missing configuration 'ConnectionStrings:{ConnectionStringName}'.");
+    private static string BuildConnectionString(IConfiguration configuration, DatabaseSettings settings)
+    {
+        var connectionString = configuration.GetConnectionString(ConnectionStringName);
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException($"Missing configuration 'ConnectionStrings:{ConnectionStringName}'. {LocalRunHelp}");
+        }
+
+        try
+        {
+            return new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = settings.MaxPoolSize }.ConnectionString;
+        }
+        catch (Exception)
+        {
+            // Sin la excepción original, ni como interna: su texto repite partes de la cadena, que puede ser la contraseña.
+            throw new InvalidOperationException(
+                $"Configuration 'ConnectionStrings:{ConnectionStringName}' is not a valid connection string. "
+                + $"A password with ';' must be quoted. {LocalRunHelp}");
+        }
+    }
 
     private static DatabaseSettings ReadDatabaseSettings(IConfiguration configuration)
     {

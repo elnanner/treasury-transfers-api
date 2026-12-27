@@ -1,4 +1,4 @@
-# Para correr la API desde el IDE: publica la base en esta máquina. Uso en el README, "Desarrollo".
+# Para correr la API desde el IDE: publica la base en esta máquina. Uso en el README, "Desde el IDE: F5 o dotnet run".
 services:
   db:
     ports:

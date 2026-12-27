@@ -1,0 +1,48 @@
+version: 2
+
+# Cada grupo junta sus actualizaciones en un solo PR: nunca hay más de dos abiertos por versiones nuevas.
+multi-ecosystem-groups:
+  codigo:
+    schedule:
+      interval: "weekly"
+  infraestructura:
+    schedule:
+      interval: "weekly"
+
+updates:
+  - package-ecosystem: "nuget"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "codigo"
+    ignore:
+      # Una versión mayor de estos paquetes acompaña a una de .NET: se cambia a propósito, con el framework.
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Npgsql*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "infraestructura"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "infraestructura"
+    ignore:
+      - dependency-name: "dotnet/*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "infraestructura"
+    ignore:
+      # Cambiar de versión mayor de PostgreSQL exige migrar los datos del volumen.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]

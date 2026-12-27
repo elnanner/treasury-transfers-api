@@ -1,4 +1,4 @@
-# HU-E1: Outbox atómico (extensión)
+# HU-E1: Outbox atómico (extensión, fuera del alcance del enunciado)
 
 **Como** equipo de contabilidad **quiero** que cada transferencia completada genere un evento **sin perderlo ni inventarlo** **para** que sistemas downstream (contabilidad, reportes) se enteren.
 

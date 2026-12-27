@@ -83,7 +83,7 @@ public static partial class TreasuryInitializer
     private static bool IsTransient(Exception? exception) =>
         exception is not null && (exception is NpgsqlException { IsTransient: true } || IsTransient(exception.InnerException));
 
-    [LoggerMessage(1008, LogLevel.Critical, "Database migration failed. The application will not start")]
+    [LoggerMessage(1008, LogLevel.Critical, "The database could not be prepared. The application will not start")]
     private static partial void LogMigrationFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(1009, LogLevel.Warning, "Database not ready (attempt {Attempt} of {MaxAttempts}): {Reason}")]

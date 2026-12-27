@@ -5,7 +5,7 @@
 ## Reglas
 - Logs con `ILogger` y `[LoggerMessage]` (EventId fijos), sin Serilog; un rechazo de negocio es Information, no Error. No se loguean credenciales, cuerpos ni montos (ADR-005).
 - `TraceId` en todos los logs; `operationId` como scope del logger y tag del span.
-- Trazas (ASP.NET Core, HttpClient, Npgsql y un span por comando) y métricas (`treasury.transfers`, `treasury.transfer.duration`, gauge de outbox) con OpenTelemetry.
+- Trazas (ASP.NET Core, HttpClient, Npgsql y un span por comando) y métricas (`treasury.transfers`, más las de ASP.NET Core, HttpClient y Npgsql) con OpenTelemetry. El gauge del outbox es una extensión, fuera del alcance del enunciado.
 - Exportación OTLP **solo** por variables de entorno estándar (`http/protobuf`, temporalidad delta para Dynatrace); sin endpoint no se exporta nada y la app funciona igual. Sin tokens en el repo.
 - Visor local opcional (dashboard de Aspire) con un solo comando y sin editar `.env`; sin el visor, la API no intenta exportarle (ADR-005).
 - Domain no depende de logging; no se loguea lo mismo en el behavior y en el handler.

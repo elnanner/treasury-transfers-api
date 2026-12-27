@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - run: dotnet restore
+
+      - run: dotnet build --no-restore -c Release -warnaserror
+
+      # Sin cobertura: al medirla se instrumentan los ensamblados, que suman una referencia a netstandard y rompen la
+      # regla de que Domain solo depende de la biblioteca base.
+      - name: Tests de arquitectura
+        run: dotnet test tests/Treasury.ArchitectureTests --no-build -c Release
+
+      - name: Tests unitarios
+        run: dotnet test tests/Treasury.UnitTests --no-build -c Release --collect:"XPlat Code Coverage" --results-directory coverage
+
+      # Usan el Docker del runner (Testcontainers).
+      - name: Tests de integración
+        run: dotnet test tests/Treasury.IntegrationTests --no-build -c Release --collect:"XPlat Code Coverage" --results-directory coverage
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: coverage/**/coverage.cobertura.xml
+          if-no-files-found: error
+
+  # El README promete levantar todo con Docker: los tests no pasan por el Dockerfile.
+  docker-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - run: docker build -t treasury-api .

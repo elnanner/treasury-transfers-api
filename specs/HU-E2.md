@@ -1,4 +1,4 @@
-# HU-E2: Dispatcher con retry, circuit breaker y dead-letter (extensión)
+# HU-E2: Dispatcher con retry, circuit breaker y dead-letter (extensión, fuera del alcance del enunciado)
 
 **Como** equipo de plataforma **quiero** que los mensajes del outbox se publiquen de forma resiliente **para** tolerar un broker lento o caído sin afectar al `POST /transfers`.
 

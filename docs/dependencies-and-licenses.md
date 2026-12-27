@@ -1,6 +1,6 @@
 # Dependencias y licencias
 
-Antes de agregar un paquete se revisa su licencia y se anota acá. Nada comercial entra sin una decisión explícita. Las versiones están fijadas en [Directory.Packages.props](../Directory.Packages.props). Última revisión: 26-dic-2026, contra el paquete publicado en NuGet o el repositorio cuando se indica.
+Antes de agregar un paquete se revisa su licencia y se anota acá. Nada comercial entra sin una decisión explícita. Las versiones están fijadas en [Directory.Packages.props](../Directory.Packages.props). Última revisión: 27-dic-2026, contra el paquete publicado en NuGet o el repositorio cuando se indica.
 
 ## En la aplicación
 
@@ -36,6 +36,8 @@ Antes de agregar un paquete se revisa su licencia y se anota acá. Nada comercia
 | `postgres:17-alpine` | PostgreSQL, licencia propia permisiva |
 | `mcr.microsoft.com/dotnet/sdk:10.0`, `mcr.microsoft.com/dotnet/aspnet:10.0` | .NET, MIT |
 | `mcr.microsoft.com/aspire/dashboard:17` | Aspire, MIT. Visor opcional |
+| `testcontainers/ryuk` | MIT. La descarga Testcontainers para limpiar después de los tests de integración |
+| `actions/checkout`, `actions/setup-dotnet`, `actions/upload-artifact` | MIT. Solo en CI |
 
 Docker Desktop requiere una suscripción paga en organizaciones grandes. El proyecto usa solo Docker Engine y Compose.
 

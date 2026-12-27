@@ -1,48 +1,104 @@
 # Treasury Transfers API
 
-API de tesorería para mover dinero entre cuentas internas. Está hecha con .NET 10 y PostgreSQL.
+API de tesorería para mover dinero entre cuentas internas, en la misma moneda o convirtiendo con un tipo de cambio. Cada transferencia se aplica entera o no se aplica, y reintentar un pedido no mueve el dinero dos veces. Está hecha con .NET 10 y PostgreSQL.
 
-**Qué funciona hoy:** transferir entre cuentas, de la misma moneda o convirtiendo con un tipo de cambio, reintentar un pedido sin mover el dinero dos veces, y consultar saldos. Los saldos quedan bien aunque lleguen muchas transferencias a la vez.
+## Levantarlo
 
-## Requisitos
-
-- Docker con Docker Compose, y Docker Desktop encendido si es tu caso.
-- El puerto 8080 libre ([¿está ocupado?](#el-puerto-8080-está-ocupado)).
-
-No hace falta instalar .NET ni PostgreSQL.
-
-## Levantar
-
-Desde la carpeta del repositorio:
+Hace falta Docker con Docker Compose y el puerto 8080 libre ([¿está ocupado?](#el-puerto-8080-está-ocupado)). No hace falta instalar .NET ni PostgreSQL.
 
 ```bash
 docker compose up --build
 ```
 
-La primera vez tarda más, porque descarga las imágenes. La base se crea sola, con las cuentas de ejemplo.
+La primera vez tarda más, porque descarga las imágenes. La base se crea sola, con las cuentas de ejemplo. Está lista cuando `curl http://localhost:8080/health` responde `Healthy`.
 
-### Cómo saber que está lista
+> En Windows PowerShell usá `curl.exe` en lugar de `curl`.
 
-La terminal queda mostrando logs. En **otra terminal**:
+## Primera transferencia
+
+Con la API levantada, en **otra terminal**, pasá USD 100.00 de `ACC-USD-1` a `ACC-USD-2`:
 
 ```bash
-curl http://localhost:8080/health
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100.00,"currency":"USD"}'
 ```
 
-Cuando responde `Healthy`, la API está funcionando y llega a la base. Si todavía no conecta, esperá unos segundos y repetí.
+En Windows PowerShell, que maneja las comillas de otra forma:
 
-> En Windows PowerShell usá `curl.exe` en lugar de `curl`. También podés abrir las direcciones en el navegador.
+```powershell
+Invoke-RestMethod -Method Post http://localhost:8080/transfers -ContentType application/json -Body '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100.00,"currency":"USD"}'
+```
+
+Responde `201`. El `id` y `createdAt` cambian en cada transferencia:
+
+```json
+{"id":"tx-01a2b340-98b6-799d-9254-b8bf69039c49","operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","status":"COMPLETED","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amountDebited":100.00,"amountCredited":100.00,"createdAt":"2026-12-26T16:48:04.790Z"}
+```
+
+La cuenta destino tenía 500.00 y ahora tiene 600.00:
+
+```bash
+curl http://localhost:8080/accounts/ACC-USD-2
+```
+
+```json
+{"id":"ACC-USD-2","currency":"USD","balance":600.00,"status":"ACTIVE"}
+```
+
+## Contenido
+
+- [Desde el IDE: F5 o dotnet run](#desde-el-ide-f5-o-dotnet-run)
+- [Probar](#probar): cuentas, rechazos, reintentos, conversión y [errores](#errores)
+- [El ledger: partida doble y cuentas puente](#el-ledger-partida-doble-y-cuentas-puente)
+- [Tests](#tests) y [prueba de carga](#prueba-de-carga)
+- [Ver logs y trazas](#ver-logs-y-trazas-opcional)
+- [Apagar](#apagar) y [problemas comunes](#problemas-comunes)
+- [Qué queda afuera](#qué-queda-afuera)
+- [Decisiones](#decisiones) y [organización del código](#cómo-está-organizado)
+
+Docker Desktop requiere una suscripción paga en organizaciones grandes. El proyecto usa solo Docker Engine y Compose, así que alternativas como Podman o Rancher Desktop deberían servir, pero no se probaron.
+
+## Desde el IDE: F5 o dotnet run
+
+Para depurar la API en esta máquina, con la base en Docker. Hace falta el SDK de .NET 10 (con Visual Studio 2026, o VS Code con C# Dev Kit) y Docker. Los comandos sirven en Git Bash y en PowerShell.
+
+**1. Levantar la base.** El `docker-compose.yml` no publica PostgreSQL, para no chocar con uno que ya tengas. [docker-compose.dev.yml](docker-compose.dev.yml) lo publica en `127.0.0.1:5433`:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --wait db
+```
+
+**2. Cargar la cadena de conexión**, una sola vez. `user-secrets` la guarda en tu perfil de usuario, fuera del repositorio, y la API la lee solo en Development:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:Treasury" "Host=localhost;Port=5433;Database=treasury;Username=treasury_app;Password=local-app-only" --project src/Treasury.Api
+```
+
+La contraseña por defecto es solo para uso local. Si la cambiaste en `.env`, usá la tuya. Si el puerto 5433 está ocupado, poné `DB_PORT` en `.env` y el mismo número en `Port`. Sin la cadena, la API no arranca y lo dice.
+
+**3. Arrancar** con F5 sobre el proyecto `Treasury.Api`, o con:
+
+```bash
+dotnet run --project src/Treasury.Api
+```
+
+La API queda en `http://localhost:5080`, y la interfaz para probarla (Scalar), en <http://localhost:5080/scalar/v1>. En los ejemplos de este README, cambiá el puerto 8080 por 5080.
+
+Para terminar, `Ctrl+C` y `docker compose down`. Para borrar la cadena guardada: `dotnet user-secrets remove "ConnectionStrings:Treasury" --project src/Treasury.Api`.
 
 ## Probar
+
+Los ejemplos usan `curl` y PowerShell contra Docker. Como alternativa, podés probar desde el navegador con **Scalar**, en <http://localhost:5080/scalar/v1>. Solo existe al correr la API [desde el IDE](#desde-el-ide-f5-o-dotnet-run), no con `docker compose up`.
 
 ### Consultar una cuenta
 
 ```bash
-curl http://localhost:8080/accounts/ACC-USD-1
+curl http://localhost:8080/accounts/ACC-ARS-1
 ```
 
 ```json
-{"id":"ACC-USD-1","currency":"USD","balance":10000.00,"status":"ACTIVE"}
+{"id":"ACC-ARS-1","currency":"ARS","balance":1000000.00,"status":"ACTIVE"}
 ```
 
 Una cuenta que no existe responde `404`:
@@ -71,34 +127,7 @@ Una cuenta `FROZEN` (congelada, por ejemplo por compliance) se puede consultar, 
 
 La tabla `accounts` tiene además tres cuentas de sistema, `FX-BRIDGE-USD`, `FX-BRIDGE-ARS` y `FX-BRIDGE-CLP`, que respaldan las conversiones. Para la API no existen.
 
-### Transferir
-
-Pasar USD 100.00 de `ACC-USD-1` a `ACC-USD-2`:
-
-```bash
-curl -i -X POST http://localhost:8080/transfers \
-  -H "Content-Type: application/json" \
-  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100.00,"currency":"USD"}'
-```
-
-En Windows PowerShell, que maneja las comillas de otra forma:
-
-```powershell
-Invoke-RestMethod -Method Post http://localhost:8080/transfers -ContentType application/json -Body '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100.00,"currency":"USD"}'
-```
-
-Responde `201`. El `id` y `createdAt` cambian en cada transferencia:
-
-```json
-{"id":"tx-01a2b340-98b6-799d-9254-b8bf69039c49","operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","status":"COMPLETED","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amountDebited":100.00,"amountCredited":100.00,"createdAt":"2026-12-26T16:48:04.790Z"}
-```
-
-Los saldos quedan en `9900.00` y `600.00`:
-
-```bash
-curl http://localhost:8080/accounts/ACC-USD-1
-curl http://localhost:8080/accounts/ACC-USD-2
-```
+### Rechazos
 
 Si se rechaza, no se mueve dinero:
 
@@ -299,7 +328,7 @@ curl -i -X POST http://localhost:8080/transfers \
 
 El enunciado define que `fx` llega en el pedido, y así está implementado: se valida que sea mayor que 0 y con hasta 6 decimales, pero no que sea una cotización real.
 
-Observación de la entrevista: la cotización la provee un servicio de FX propio de la empresa. Este challenge no se integra con él. Para integrarlo:
+En producción, la cotización la daría un servicio de FX de la empresa. Integrarlo está fuera del alcance del enunciado. Para hacerlo:
 
 - El pedido traería, en vez del número, el ID de una cotización con vencimiento.
 - La cotización se consultaría antes de abrir la transacción, para no tener cuentas bloqueadas mientras el servicio responde.
@@ -307,9 +336,20 @@ Observación de la entrevista: la cotización la provee un servicio de FX propio
 
 El `fx` aplicado ya queda guardado en cada transferencia, para auditar y conciliar.
 
-### Ver el ledger
+### El ledger: partida doble y cuentas puente
 
-Cada transferencia guarda dos asientos, un débito y un crédito. Una conversión guarda cuatro, contra las cuentas puente:
+Cada transferencia guarda **asientos**: qué cuenta se debitó, cuál se acreditó y por cuánto. Dentro de la misma moneda son dos. En una conversión, dólares y pesos no se pueden compensar entre sí, así que cada moneda se cierra contra su **cuenta puente**. Pasar USD 100.00 de `ACC-USD-1` a `ACC-ARS-1` con `fx` 1000 son cuatro:
+
+| Asiento | Cuenta | Importe |
+|---|---|---|
+| Débito | `ACC-USD-1` | USD 100.00 |
+| Crédito | `FX-BRIDGE-USD` | USD 100.00 |
+| Débito | `FX-BRIDGE-ARS` | ARS 100000.00 |
+| Crédito | `ACC-ARS-1` | ARS 100000.00 |
+
+En cada moneda, los créditos menos los débitos dan cero. Las puentes no tienen un saldo que se actualice: su posición es la suma de sus asientos, así las conversiones no hacen fila sobre una misma cuenta. Lo que se descarta al truncar no genera un asiento.
+
+Para ver los asientos de los ejemplos anteriores:
 
 ```bash
 docker compose exec db psql -U treasury_app -d treasury -c "SELECT direction, account_id, amount, currency FROM ledger_entries ORDER BY created_at, currency DESC, direction DESC"
@@ -450,11 +490,41 @@ curl -i http://localhost:8080/transfers
 
 ### Documentación de la API
 
-El documento OpenAPI está en <http://localhost:8080/openapi/v1.json>, con los códigos de error de cada respuesta y un pedido de ejemplo. La interfaz para explorarlo (Scalar) solo existe en Development: con la API local ([Desarrollo](#desarrollo)), en <http://localhost:5080/scalar/v1>.
+El documento OpenAPI está en <http://localhost:8080/openapi/v1.json>, con los códigos de error de cada respuesta y un pedido de ejemplo. La interfaz para explorarlo (Scalar) solo existe en Development: con la API corriendo [desde el IDE](#desde-el-ide-f5-o-dotnet-run), en <http://localhost:5080/scalar/v1>.
 
 ### Pedidos listos para usar
 
 Los mismos pedidos están en [Treasury.Api.http](src/Treasury.Api/Treasury.Api.http), para ejecutarlos desde Visual Studio. Apunta al puerto 8080 de Docker; el archivo indica qué línea cambiar si la API corre con F5.
+
+## Tests
+
+**Solo con Docker**, los unitarios y los de arquitectura:
+
+```bash
+docker build --target test --progress=plain --no-cache-filter test .
+```
+
+Al final de la salida, cada proyecto muestra una línea `Passed!`.
+
+**Todos**, incluidos los de integración contra un PostgreSQL real. Requieren el SDK de .NET 10 o posterior, el runtime de .NET 10 y Docker encendido:
+
+```bash
+dotnet test
+```
+
+Para omitir los de integración:
+
+```bash
+dotnet test --filter "Category!=Integration"
+```
+
+Entre los unitarios hay **tests de propiedades** del dinero ([CsCheck](https://github.com/AnthonyLloyd/CsCheck)): en lugar de unos pocos ejemplos, generan miles de montos y tipos de cambio y comprueban reglas como "nunca se acredita más que `amount × fx`" o "una transferencia rechazada no cambia ningún saldo". Los casos salen de una semilla fija, así que son los mismos en cada corrida. Para correr solo estos:
+
+```bash
+dotnet test --filter "FullyQualifiedName~Properties"
+```
+
+En GitHub, el [workflow de CI](.github/workflows/ci.yml) compila sin advertencias y corre todos los tests en cada push a `main` y en cada pull request.
 
 ## Prueba de carga
 
@@ -494,6 +564,24 @@ Cada escenario imprime también cuántas respuestas hubo por status, el tiempo t
 Se puede correr varias veces sin reiniciar los datos. Deja movimientos en el ledger y `ACC-USD-2` con 1.00, así que antes de seguir los ejemplos de arriba conviene [reiniciar los datos](#reiniciar-los-datos). Admite una corrida a la vez por base: si hay otra, avisa y no hace nada. Nadie más debe usar la base mientras corre. `BASE_URL`, `CONCURRENCY` (50) y `TOTAL` (200) se cambian por variables de entorno.
 
 El script usa solo `curl`, `docker compose` y las utilidades que trae Git Bash (en macOS, además, `perl` para medir el tiempo). Para perfiles de carga más elaborados, una alternativa es [k6](https://k6.io) (AGPL-3.0), que este proyecto no usa.
+
+## Ver logs y trazas (opcional)
+
+Levanta la API, la base y un visor web, sin configurar nada:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
+```
+
+Consultá una cuenta y abrí <http://localhost:18888>. En **Traces**, la consulta aparece a los pocos segundos.
+
+Para apagar todo, incluido el visor:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.observability.yml down
+```
+
+Con el `docker compose up --build` de siempre no hay visor y la API no exporta telemetría. Qué se registra, y cómo enviarlo a Dynatrace o a otro destino OTLP, está en [docs/observability.md](docs/observability.md).
 
 ## Apagar
 
@@ -542,6 +630,11 @@ Es intencional: si no puede preparar la base, no arranca. El motivo aparece en l
 docker compose logs api
 ```
 
+[Desde el IDE](#desde-el-ide-f5-o-dotnet-run), el motivo aparece en la consola. Si es la cadena de conexión, el mensaje empieza así:
+
+- `Missing configuration 'ConnectionStrings:Treasury'`: falta cargarla con `user-secrets`.
+- `Configuration 'ConnectionStrings:Treasury' is not a valid connection string`: está mal escrita. Una contraseña con `;` va entre comillas simples (`Password='abc;def'`). El mensaje no repite la cadena, para no mostrar la contraseña.
+
 Si el log nombra `CK_accounts_balance_non_negative`, la base tiene cuentas con saldo negativo creadas por una versión anterior. La migración no las corrige: en local, [reiniciá los datos](#reiniciar-los-datos).
 
 Si el log nombra `IX_ledger_transactions_operation_id`, la base tiene transferencias con el mismo `operationId`, creadas por una versión que todavía lo permitía. La migración no borra ninguna, porque cada una movió dinero. Para verlas:
@@ -555,63 +648,27 @@ En local, [reiniciá los datos](#reiniciar-los-datos) (`docker compose down -v`)
 
 Si cambiaste las credenciales en `.env` después de la primera vez, [reiniciá los datos](#reiniciar-los-datos): se aplican solo al crear la base.
 
-## Tests
+## Qué queda afuera
 
-**Solo con Docker**, los unitarios y los de arquitectura:
+A propósito, porque el enunciado no lo pide. **Así como está, no se puede exponer:** cualquiera que llegue a la API puede mover dinero de cualquier cuenta. En producción haría falta:
 
-```bash
-docker build --target test --progress=plain --no-cache-filter test .
-```
+- **Autenticación:** saber quién llama, con OAuth2/OIDC.
+- **Autorización por cuenta:** que cada usuario debite solo sus cuentas, con límites por monto y doble aprobación.
+- **Rate limiting:** un límite por cliente, en el gateway o en la API.
 
-Al final de la salida, cada proyecto muestra una línea `Passed!`.
+## Decisiones
 
-**Todos**, incluidos los de integración contra un PostgreSQL real. Requieren el SDK de .NET 10 o posterior, el runtime de .NET 10 y Docker encendido:
+| Tema | Decisión |
+|---|---|
+| Persistencia | [PostgreSQL con EF Core](docs/decisions/ADR-001-postgresql-con-ef-core.md) |
+| Dinero | [`decimal` y `numeric`](docs/decisions/ADR-007-dinero-decimal-y-numeric.md), [se trunca al convertir](docs/decisions/ADR-015-truncar-al-convertir.md) |
+| Ledger | [Inmutable](docs/decisions/ADR-011-ledger-inmutable.md) y [de partida doble](docs/decisions/ADR-012-partida-doble-y-cuentas-puente.md) |
+| Transacción | [La abre el pipeline, no cada caso de uso](docs/decisions/ADR-009-pipeline-transaccional.md) |
+| Concurrencia | [Bloqueo de cuentas en orden](docs/decisions/ADR-020-bloqueo-de-cuentas.md) |
+| Reintentos | [Idempotencia por `operationId`](docs/decisions/ADR-019-idempotencia.md) |
+| Errores | [`Result` en vez de excepciones](docs/decisions/ADR-008-result-en-vez-de-excepciones.md), con [un solo contrato](docs/decisions/ADR-018-contrato-de-errores.md) |
 
-```bash
-dotnet test
-```
-
-Para omitir los de integración:
-
-```bash
-dotnet test --filter "Category!=Integration"
-```
-
-Entre los unitarios hay **tests de propiedades** del dinero ([CsCheck](https://github.com/AnthonyLloyd/CsCheck)): en lugar de unos pocos ejemplos, generan miles de montos y tipos de cambio y comprueban reglas como "nunca se acredita más que `amount × fx`" o "una transferencia rechazada no cambia ningún saldo". Los casos salen de una semilla fija, así que son los mismos en cada corrida. Para correr solo estos:
-
-```bash
-dotnet test --filter "FullyQualifiedName~Properties"
-```
-
-## Ver logs y trazas (opcional)
-
-Levanta la API, la base y un visor web, sin configurar nada:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml up --build
-```
-
-Consultá una cuenta y abrí <http://localhost:18888>. En **Traces**, la consulta aparece a los pocos segundos.
-
-Para apagar todo, incluido el visor:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.observability.yml down
-```
-
-Con el `docker compose up --build` de siempre no hay visor y la API no exporta telemetría. Para usar otro puerto o enviarla a un destino externo, mirá [.env.example](.env.example).
-
-## Desarrollo
-
-Para correr la API desde el IDE o con `dotnet run`, levantá solo la base, publicada en el puerto 5433:
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
-dotnet user-secrets set "ConnectionStrings:Treasury" "Host=localhost;Port=5433;Database=treasury;Username=treasury_app;Password=local-app-only" --project src/Treasury.Api
-dotnet run --project src/Treasury.Api
-```
-
-La API queda en `http://localhost:5080`, igual que con F5. Las contraseñas por defecto del compose son solo para uso local.
+Las demás están en el [índice de decisiones](docs/decisions/ADR-000-indice-y-formato.md).
 
 ## Cómo está organizado
 
@@ -622,7 +679,7 @@ La API queda en `http://localhost:5080`, igual que con F5. Las contraseñas por 
 | [Treasury.Infrastructure](src/Treasury.Infrastructure) | PostgreSQL con EF Core. |
 | [Treasury.Infrastructure.Bootstrap](src/Treasury.Infrastructure.Bootstrap) | Conecta todas las piezas al arrancar. |
 | [Treasury.Api](src/Treasury.Api) | Endpoints HTTP. |
-
-- [Decisiones de arquitectura](docs/decisions/ADR-000-indice-y-formato.md)
-- [Reglas del proyecto](specs/constitution.md)
-- [Dependencias y licencias](docs/dependencies-and-licenses.md)
+| [tests](tests) | Tests unitarios, de arquitectura y de integración contra PostgreSQL. |
+| [scripts](scripts) | Prueba de carga. |
+| [docs](docs) | Decisiones, observabilidad y [licencias](docs/dependencies-and-licenses.md). |
+| [specs](specs) | Historias de usuario y [reglas del proyecto](specs/constitution.md). |

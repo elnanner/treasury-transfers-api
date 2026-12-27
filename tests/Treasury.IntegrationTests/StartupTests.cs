@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -161,6 +162,55 @@ public sealed class StartupTests(PostgresFixture postgres)
         var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
 
         Assert.Contains(setting, error.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Without_a_connection_string_the_error_names_it_and_a_readme_section(string connectionString)
+    {
+        await using var factory = new TreasuryFactory(connectionString);
+
+        var error = Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+
+        Assert.StartsWith("Missing configuration 'ConnectionStrings:Treasury'.", error.Message, StringComparison.Ordinal);
+        Assert.Contains($"## {CitedReadmeSection(error.Message)}", ReadReadmeLines());
+        var failure = Assert.Single(factory.LoggedEvents, e => e.Level >= LogLevel.Error);
+        Assert.Equal((LogLevel.Critical, 1008), (failure.Level, failure.EventId));
+    }
+
+    // El texto de una cadena mal escrita puede ser parte de la contraseña: una con ";" y sin comillas se corta ahí, y
+    // Npgsql repite lo que sigue como si fuera una clave o un valor.
+    [Theory]
+    [InlineData("Host=localhost;Password=abc;Zx9Secreto=1")] // clave desconocida
+    [InlineData("Host=localhost;Password=abc;Zx9Secreto")] // sin "="
+    [InlineData("Host=localhost;Password=abc;Port=Zx9Secreto")] // valor inválido: lo repite una excepción interna
+    [InlineData("Zx9Secreto")]
+    public async Task A_malformed_connection_string_never_reaches_the_logs(string connectionString)
+    {
+        await using var factory = new TreasuryFactory(connectionString, recordEverything: true);
+
+        var error = Assert.ThrowsAny<Exception>(() => factory.CreateClient());
+
+        // Lo que se registra y lo que el runtime imprime al terminar el proceso.
+        Assert.DoesNotContain("Zx9Secreto", error.ToString(), StringComparison.OrdinalIgnoreCase);
+        Assert.All(factory.LoggedEvents, e => Assert.DoesNotContain("Zx9Secreto", e.Everything, StringComparison.OrdinalIgnoreCase));
+        Assert.Null(error.InnerException);
+        Assert.Contains($"## {CitedReadmeSection(error.Message)}", ReadReadmeLines());
+        Assert.Single(factory.LoggedEvents, e => e is { Level: LogLevel.Critical, EventId: 1008 });
+    }
+
+    private static string CitedReadmeSection(string message) => Regex.Match(message, "section \"(.+)\"").Groups[1].Value;
+
+    private static string[] ReadReadmeLines()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(folder.FullName, "Treasury.slnx")))
+        {
+            folder = folder.Parent ?? throw new InvalidOperationException("Treasury.slnx not found above the test binaries.");
+        }
+
+        return File.ReadAllLines(Path.Combine(folder.FullName, "README.md"));
     }
 
     [Fact]
