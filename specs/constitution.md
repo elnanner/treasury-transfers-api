@@ -6,7 +6,7 @@ Principios no negociables. Si una decisión de diseño los contradice, gana la c
 2. **La escala la manda la moneda.** USD/ARS = 2 decimales, CLP = 0. Un monto con más decimales se rechaza (`INVALID_AMOUNT`), no se redondea en silencio. Lo guardado es lo aplicado: el `fx` admite hasta 6 decimales y se rechaza si trae más.
 3. **El redondeo se trunca y es una política explícita.** El monto acreditado tras un fx se trunca hacia cero; si da 0 es `AMOUNT_TOO_SMALL`. Nunca acreditamos más que el valor exacto.
 4. **Errores de negocio con `Result<T>`, no excepciones.** "Saldo insuficiente" es un resultado esperado, no una falla. Las excepciones quedan para bugs e infraestructura (ADR-008).
-5. **Idempotencia obligatoria.** `operationId` + huella (sha256) del payload. Mismo id y misma huella = replay; mismo id y otra huella = 409. Una operación rechazada no consume la clave. El árbitro final es un índice único en la base.
+5. **Idempotencia obligatoria.** `operationId` + huella (sha256) del payload. Mismo id y misma huella = replay; mismo id y otra huella = 409. Una operación rechazada no consume la clave. El árbitro final es un índice único en la base (ADR-019).
 6. **Atomicidad.** Débito, crédito, asientos del ledger y mensaje de outbox se confirman juntos o no se confirma nada: la transacción la maneja un behavior del pipeline, no cada handler (ADR-009).
 7. **Sin deadlocks.** Las cuentas se bloquean (`SELECT … FOR UPDATE`) siempre en orden determinístico por id.
 8. **El ledger es inmutable y de partida doble.** Nunca se edita ni se borra una transacción; se corrige con una contraoperación. Los asientos de cada transacción suman cero **por moneda**; las cuentas puente de cambio no son operables (ADR-011, ADR-012).

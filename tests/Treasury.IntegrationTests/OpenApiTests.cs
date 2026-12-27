@@ -18,9 +18,12 @@ public sealed class OpenApiTests(PostgresFixture postgres)
         var post = document.RootElement.GetProperty("paths").GetProperty("/transfers").GetProperty("post");
         var responses = post.GetProperty("responses");
         Assert.Equal(
-            ["201", "400", "404", "413", "415", "422", "500"],
+            ["200", "201", "400", "404", "413", "415", "422", "500"],
             responses.EnumerateObject().Select(r => r.Name));
         Assert.Contains("INSUFFICIENT_FUNDS", responses.GetProperty("422").GetProperty("description").GetString(), StringComparison.Ordinal);
+
+        Assert.True(responses.GetProperty("200").GetProperty("headers").TryGetProperty("Idempotent-Replayed", out _));
+        Assert.False(responses.GetProperty("201").TryGetProperty("headers", out _));
 
         var request = document.RootElement.GetProperty("components").GetProperty("schemas").GetProperty("TransferRequest");
         Assert.Equal(

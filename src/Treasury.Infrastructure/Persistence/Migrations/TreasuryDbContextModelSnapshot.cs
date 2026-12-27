@@ -209,6 +209,12 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("operation_id");
 
+                    b.Property<string>("RequestFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_fingerprint");
+
                     b.Property<string>("SourceAccountId")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -240,6 +246,10 @@ namespace Treasury.Infrastructure.Persistence.Migrations
                         .HasColumnName("target_currency");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_ledger_transactions_operation_id");
 
                     b.HasIndex("SourceAccountId");
 

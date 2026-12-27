@@ -2,7 +2,7 @@
 
 API de tesorería para mover dinero entre cuentas internas. Está hecha con .NET 10 y PostgreSQL.
 
-**Qué funciona hoy:** transferir entre cuentas, de la misma moneda o convirtiendo con un tipo de cambio, y consultar saldos. Antes de probar otros casos, mirá [qué falta todavía](#qué-falta-todavía).
+**Qué funciona hoy:** transferir entre cuentas, de la misma moneda o convirtiendo con un tipo de cambio, reintentar un pedido sin mover el dinero dos veces, y consultar saldos. Antes de probar otros casos, mirá [qué falta todavía](#qué-falta-todavía).
 
 ## Requisitos
 
@@ -154,6 +154,42 @@ curl -i -X POST http://localhost:8080/transfers \
 
 Un rechazo no cambia saldos ni agrega asientos al ledger. El saldo se revisa al final: si además falta el `fx`, se informa primero el `fx`.
 
+### Reintentar sin duplicar
+
+Si no llegó la respuesta, reenviá el mismo pedido con el mismo `operationId`. Repetir la primera transferencia:
+
+```bash
+curl -i -X POST http://localhost:8080/transfers \
+  -H "Content-Type: application/json" \
+  -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amount":100,"currency":"USD"}'
+```
+
+Responde `200` en lugar de `201`, con el header `Idempotent-Replayed: true` y la transferencia original: mismo `id` y mismo `createdAt`. Los saldos no cambian.
+
+```json
+{"id":"tx-01a2b340-98b6-799d-9254-b8bf69039c49","operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10","status":"COMPLETED","sourceAccountId":"ACC-USD-1","targetAccountId":"ACC-USD-2","amountDebited":100.00,"amountCredited":100.00,"createdAt":"2026-12-26T16:48:04.790Z"}
+```
+
+- `100` y `100.00` son el mismo pedido.
+- El reintento responde igual aunque después la cuenta se haya congelado o quedado sin saldo.
+- Un pedido rechazado no gasta su `operationId`: con fondos, el mismo pedido se procesa.
+- Si dos copias llegan a la vez, una responde `201` y la otra `200` ([cómo](docs/decisions/ADR-019-idempotencia.md)).
+
+Diez copias simultáneas de un pedido que vacía `ACC-USD-2` (Git Bash, Linux o macOS):
+
+```bash
+for i in $(seq 1 10); do
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/transfers \
+    -H "Content-Type: application/json" \
+    -d '{"operationId":"a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a30","sourceAccountId":"ACC-USD-2","targetAccountId":"ACC-USD-1","amount":600.00,"currency":"USD"}' &
+done | sort | uniq -c
+```
+
+```
+      9 200
+      1 201
+```
+
 ### Transferir entre monedas
 
 `fx` son unidades de la moneda destino por 1 de la moneda origen. `amount` y `currency` van siempre en la moneda de la cuenta origen. Para pasar USD 100.00 a pesos argentinos a 1000:
@@ -270,6 +306,8 @@ docker compose exec db psql -U treasury_app -d treasury -c "SELECT direction, ac
 -----------+---------------+-------------+----------
  Debit     | ACC-USD-1     |    100.0000 | USD
  Credit    | ACC-USD-2     |    100.0000 | USD
+ Debit     | ACC-USD-2     |    600.0000 | USD
+ Credit    | ACC-USD-1     |    600.0000 | USD
  Debit     | ACC-USD-1     |    100.0000 | USD
  Credit    | FX-BRIDGE-USD |    100.0000 | USD
  Debit     | FX-BRIDGE-ARS | 100000.0000 | ARS
@@ -278,7 +316,7 @@ docker compose exec db psql -U treasury_app -d treasury -c "SELECT direction, ac
  Credit    | FX-BRIDGE-USD |      1.0000 | USD
  Debit     | FX-BRIDGE-CLP |    950.0000 | CLP
  Credit    | ACC-CLP-1     |    950.0000 | CLP
-(10 rows)
+(12 rows)
 ```
 
 Los créditos menos los débitos dan cero en cada moneda ([por qué](docs/decisions/ADR-012-partida-doble-y-cuentas-puente.md)):
@@ -350,7 +388,7 @@ Estos casos ya se probaron y todavía no se comportan como deberían. Cada uno s
 
 | Caso | Qué pasa hoy | Se resuelve en |
 |---|---|---|
-| Repetir el mismo `operationId` | El dinero se mueve dos veces | [HU-07](specs/HU-07.md) |
+| Repetir un `operationId` con otros datos (por ejemplo, otro monto) | Responde `500 INTERNAL_ERROR` y no mueve dinero. Si además rompe una regla, responde el error de esa regla | [HU-08](specs/HU-08.md) |
 | Varias transferencias simultáneas entre las mismas cuentas | Algunos saldos quedan mal, y una cuenta puede entregar más de lo que tenía: dos pedidos a la vez por todo el saldo se aceptan los dos | [HU-09](specs/HU-09.md) |
 
 ## Apagar
@@ -401,6 +439,15 @@ docker compose logs api
 ```
 
 Si el log nombra `CK_accounts_balance_non_negative`, la base tiene cuentas con saldo negativo creadas por una versión anterior. La migración no las corrige: en local, [reiniciá los datos](#reiniciar-los-datos).
+
+Si el log nombra `IX_ledger_transactions_operation_id`, la base tiene transferencias con el mismo `operationId`, creadas por una versión que todavía lo permitía. La migración no borra ninguna, porque cada una movió dinero. Para verlas:
+
+```bash
+docker compose up -d db
+docker compose exec db psql -U treasury_app -d treasury -c "SELECT operation_id, count(*) FROM ledger_transactions GROUP BY operation_id HAVING count(*) > 1"
+```
+
+En local, [reiniciá los datos](#reiniciar-los-datos) (`docker compose down -v`).
 
 Si cambiaste las credenciales en `.env` después de la primera vez, [reiniciá los datos](#reiniciar-los-datos): se aplican solo al crear la base.
 

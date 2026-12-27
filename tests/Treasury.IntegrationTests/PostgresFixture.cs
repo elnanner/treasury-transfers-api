@@ -14,7 +14,14 @@ public sealed class PostgresFixture : IAsyncLifetime
 
     /// <summary>Connection string a una base que todavía no existe: la crea la migración al arrancar la API.</summary>
     public string NewDatabase() =>
-        new NpgsqlConnectionStringBuilder(_container.GetConnectionString()) { Database = $"treasury_{Guid.NewGuid():N}" }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(_container.GetConnectionString())
+        {
+            Database = $"treasury_{Guid.NewGuid():N}",
+            // Cada base tiene su pool: las conexiones que un test deja abiertas se suman a las de los demás y, con los
+            // 5 minutos por defecto, superan las 100 que admite PostgreSQL.
+            ConnectionIdleLifetime = 1,
+            ConnectionPruningInterval = 1,
+        }.ConnectionString;
 
     /// <summary>Simula una base que deja de estar mientras la API corre.</summary>
     public static async Task DropDatabaseAsync(string connectionString)

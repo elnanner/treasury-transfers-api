@@ -6,6 +6,9 @@ namespace Treasury.Infrastructure.Persistence.Configurations;
 
 internal sealed class LedgerTransactionConfiguration : IEntityTypeConfiguration<LedgerTransaction>
 {
+    /// <summary>TreasuryDbContext lo busca por nombre para reconocer una operación repetida.</summary>
+    public const string OperationIdIndex = "IX_ledger_transactions_operation_id";
+
     public void Configure(EntityTypeBuilder<LedgerTransaction> builder)
     {
         builder.ToTable("ledger_transactions");
@@ -13,6 +16,9 @@ internal sealed class LedgerTransactionConfiguration : IEntityTypeConfiguration<
         builder.HasKey(t => t.Id);
         builder.Property(t => t.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(t => t.OperationId).HasColumnName("operation_id");
+        // Decide quién ganó cuando dos copias del mismo pedido llegan juntas: buscar antes de insertar no alcanza.
+        builder.HasIndex(t => t.OperationId).IsUnique().HasDatabaseName(OperationIdIndex);
+        builder.Property(t => t.RequestFingerprint).HasColumnName("request_fingerprint").HasMaxLength(64);
         builder.Property(t => t.Status).HasColumnName("status").HasMaxLength(16).HasConversion<string>();
         builder.Property(t => t.SourceAccountId).HasColumnName("source_account_id").HasMaxLength(64);
         builder.Property(t => t.TargetAccountId).HasColumnName("target_account_id").HasMaxLength(64);

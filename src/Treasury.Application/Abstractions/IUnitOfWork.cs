@@ -6,6 +6,7 @@ public interface IUnitOfWork
     Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
 
     /// <summary>Envía a la base los cambios de las entidades en seguimiento, dentro de la transacción abierta.</summary>
+    /// <exception cref="DuplicateOperationException">Otro pedido con el mismo <c>operationId</c> se guardó primero.</exception>
     Task SaveChangesAsync(CancellationToken cancellationToken);
 
     /// <summary>Olvida las entidades leídas, para que un reintento parta del estado actual de la base.</summary>

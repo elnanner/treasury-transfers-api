@@ -8,6 +8,8 @@ namespace Treasury.UnitTests.Properties;
 public class FundsTransferProperties(ITestOutputHelper output)
 {
     private static readonly DateTimeOffset Now = new(2026, 5, 28, 13, 0, 0, TimeSpan.Zero);
+    private const string Fingerprint = "fingerprint";
+
     private static readonly Guid OperationId = Guid.Parse("a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10");
 
     private static readonly Gen<Scenario> Scenarios =
@@ -40,7 +42,7 @@ public class FundsTransferProperties(ITestOutputHelper output)
             var debited = Money.Of(scenario.Amount, scenario.Source);
             var credited = Money.Of(scenario.ExpectedCredit, scenario.Target);
 
-            var result = FundsTransfer.Execute(source, target, debited, scenario.Fx, OperationId, Now);
+            var result = FundsTransfer.Execute(source, target, debited, scenario.Fx, OperationId, Fingerprint, Now);
 
             Assert.True(result.IsSuccess);
             var transaction = result.Value;
@@ -79,7 +81,7 @@ public class FundsTransferProperties(ITestOutputHelper output)
             var (source, target) = scenario.Accounts();
 
             var result = FundsTransfer.Execute(
-                source, target, Money.Of(scenario.Amount, scenario.Source), scenario.Fx, OperationId, Now);
+                source, target, Money.Of(scenario.Amount, scenario.Source), scenario.Fx, OperationId, Fingerprint, Now);
 
             Assert.False(result.IsSuccess);
             Assert.Equal(scenario.ExpectedError, result.Error.Code);

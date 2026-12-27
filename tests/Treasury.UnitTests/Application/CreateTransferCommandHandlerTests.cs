@@ -1,3 +1,4 @@
+using System.Globalization;
 using Treasury.Application.Transfers;
 using Treasury.Domain;
 using Treasury.UnitTests.Fakes;
@@ -105,9 +106,105 @@ public class CreateTransferCommandHandlerTests
         Assert.Empty(_ledger.Transactions);
     }
 
+    [Fact]
+    public async Task Same_operation_twice_does_not_duplicate_and_returns_same_transaction_as_replay()
+    {
+        var first = await HandleAsync("ACC-USD-1", "ACC-USD-2", "USD", amount: 100m);
+        _ledger.Committed.AddRange(_ledger.Transactions);
+
+        var second = await HandleAsync("ACC-USD-1", "ACC-USD-2", "USD", amount: 100.00m);
+
+        Assert.Equal((false, true), (first.Value.IsReplay, second.Value.IsReplay));
+        Assert.Same(first.Value.Transaction, second.Value.Transaction);
+        Assert.Single(_ledger.Transactions);
+        Assert.Equal(Money.Of(9900m, Currency.USD), _source.Balance);
+        Assert.Equal(Money.Of(600m, Currency.USD), _target.Balance);
+    }
+
+    [Fact]
+    public async Task Replay_is_returned_even_if_source_account_no_longer_has_funds()
+    {
+        await HandleAsync("ACC-USD-2", "ACC-USD-1", "USD", amount: 500m);
+        _ledger.Committed.AddRange(_ledger.Transactions);
+        Assert.Equal(0m, _target.Balance.Amount);
+
+        var replay = await HandleAsync("ACC-USD-2", "ACC-USD-1", "USD", amount: 500m);
+
+        Assert.True(replay.Value.IsReplay);
+    }
+
+    [Fact]
+    public async Task Rejected_operation_does_not_consume_the_key()
+    {
+        var rejected = await HandleAsync("ACC-USD-2", "ACC-USD-1", "USD", amount: 500.01m);
+        _target.Credit(Money.Of(0.01m, Currency.USD));
+
+        var retried = await HandleAsync("ACC-USD-2", "ACC-USD-1", "USD", amount: 500.01m);
+
+        Assert.Equal("INSUFFICIENT_FUNDS", rejected.Error.Code);
+        Assert.False(retried.Value.IsReplay);
+        Assert.Equal(0m, _target.Balance.Amount);
+    }
+
+    // Orden forzado: este pedido busca la operación y no la encuentra, la otra copia confirma, y recién ahí este lee las
+    // cuentas. Lo que ve lo haría rechazar una transferencia que sí se hizo.
+    [Theory]
+    [InlineData("INSUFFICIENT_FUNDS")]
+    [InlineData("ACCOUNT_FROZEN")]
+    [InlineData("ACCOUNT_NOT_FOUND")]
+    public async Task Rejection_becomes_replay_if_the_same_operation_was_committed_meanwhile(string rejection)
+    {
+        var target = new Account("ACC-USD-1", Money.Of(0m, Currency.USD));
+        Account[] seenByWinner = [new Account("ACC-USD-2", Money.Of(500m, Currency.USD)), target];
+        Account[] seenByLoser = rejection switch
+        {
+            "INSUFFICIENT_FUNDS" => [new Account("ACC-USD-2", Money.Of(0m, Currency.USD)), target],
+            "ACCOUNT_FROZEN" => [new Account("ACC-USD-2", Money.Of(500m, Currency.USD), AccountStatus.Frozen), target],
+            _ => [target],
+        };
+        // Sin la otra copia, este pedido se rechaza de verdad.
+        var alone = await HandleAsync("ACC-USD-2", "ACC-USD-1", "USD", accounts: seenByLoser, amount: 500m);
+        Assert.Equal(rejection, alone.Error.Code);
+
+        var winner = (await HandleAsync("ACC-USD-2", "ACC-USD-1", "USD", accounts: seenByWinner, amount: 500m)).Value.Transaction;
+        var loser = await HandleAsync(
+            "ACC-USD-2", "ACC-USD-1", "USD", accounts: seenByLoser, amount: 500m, beforeFirstQuery: () => _ledger.Committed.Add(winner));
+
+        Assert.True(loser.Value.IsReplay);
+        Assert.Same(winner, loser.Value.Transaction);
+        Assert.Single(_ledger.Transactions);
+    }
+
+    [Theory]
+    [InlineData("ACC-USD-1", "ACC-USD-2", "101", null)]
+    [InlineData("ACC-USD-1", "ACC-ARS-1", "100", "1000")]
+    public async Task Same_operation_id_with_other_data_is_never_a_replay(string source, string target, string amount, string? fx)
+    {
+        await HandleAsync("ACC-USD-1", "ACC-USD-2", "USD");
+        _ledger.Committed.AddRange(_ledger.Transactions);
+
+        var other = await HandleAsync(
+            source,
+            target,
+            "USD",
+            fx is null ? null : decimal.Parse(fx, CultureInfo.InvariantCulture),
+            [_source, _target, new Account("ACC-ARS-1", Money.Of(0m, Currency.ARS))],
+            decimal.Parse(amount, CultureInfo.InvariantCulture));
+
+        Assert.False(other.IsSuccess && other.Value.IsReplay);
+    }
+
     private ValueTask<Result<TransferOutcome>> HandleAsync(
-        string source, string target, string currency, decimal? fx = null, Account[]? accounts = null, decimal amount = 100m) =>
+        string source,
+        string target,
+        string currency,
+        decimal? fx = null,
+        Account[]? accounts = null,
+        decimal amount = 100m,
+        Action? beforeFirstQuery = null) =>
         new CreateTransferCommandHandler(
-                new FakeAccountRepository(accounts ?? [_source, _target]), _ledger, new FixedTimeProvider(Now))
+                new FakeAccountRepository(accounts ?? [_source, _target]) { BeforeFirstQuery = beforeFirstQuery },
+                _ledger,
+                new FixedTimeProvider(Now))
             .Handle(new CreateTransferCommand(OperationId, source, target, amount, currency, fx), CancellationToken.None);
 }

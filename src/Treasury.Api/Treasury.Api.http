@@ -12,7 +12,7 @@ GET {{host}}/accounts/ACC-USD-1
 ### Cuenta inexistente: 404 ACCOUNT_NOT_FOUND
 GET {{host}}/accounts/NOPE
 
-### Transferir USD 100.00: 201. Cada envío mueve el dinero otra vez, aunque se repita el operationId.
+### Transferir USD 100.00: 201. Enviarlo de nuevo responde 200 con Idempotent-Replayed: true y no mueve dinero.
 POST {{host}}/transfers
 Content-Type: application/json
 
@@ -21,6 +21,18 @@ Content-Type: application/json
   "sourceAccountId": "ACC-USD-1",
   "targetAccountId": "ACC-USD-2",
   "amount": 100.00,
+  "currency": "USD"
+}
+
+### El mismo operationId con otro monto: 500 INTERNAL_ERROR (provisorio), no mueve dinero. Enviar antes el pedido de arriba.
+POST {{host}}/transfers
+Content-Type: application/json
+
+{
+  "operationId": "a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10",
+  "sourceAccountId": "ACC-USD-1",
+  "targetAccountId": "ACC-USD-2",
+  "amount": 5000.00,
   "currency": "USD"
 }
 

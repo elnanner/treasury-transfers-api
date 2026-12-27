@@ -5,6 +5,8 @@ namespace Treasury.UnitTests.Domain;
 
 public class FundsTransferTests
 {
+    private const string Fingerprint = "fingerprint";
+
     private static readonly Guid OperationId = Guid.Parse("a3f1c9d2-5b1e-4c0a-8f57-2d9e6b7c1a10");
     private static readonly DateTimeOffset Now = new(2026, 5, 28, 13, 0, 0, TimeSpan.Zero);
 
@@ -16,7 +18,7 @@ public class FundsTransferTests
     {
         var amount = Money.Of(100m, Currency.USD);
 
-        var transaction = FundsTransfer.Execute(_source, _target, amount, null, OperationId, Now).Value;
+        var transaction = FundsTransfer.Execute(_source, _target, amount, null, OperationId, Fingerprint, Now).Value;
 
         Assert.Equal(Money.Of(9900m, Currency.USD), _source.Balance);
         Assert.Equal(Money.Of(600m, Currency.USD), _target.Balance);
@@ -34,7 +36,7 @@ public class FundsTransferTests
     [Fact]
     public void Request_currency_must_match_source_account_currency()
     {
-        var result = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.ARS), null, OperationId, Now);
+        var result = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.ARS), null, OperationId, Fingerprint, Now);
 
         Assert.Equal("CURRENCY_MISMATCH", result.Error.Code);
         Assert.Equal(ErrorKind.Unprocessable, result.Error.Kind);
@@ -46,7 +48,7 @@ public class FundsTransferTests
     {
         var pesos = Pesos();
 
-        var transaction = FundsTransfer.Execute(_source, pesos, Money.Of(10m, Currency.USD), 1000m, OperationId, Now).Value;
+        var transaction = FundsTransfer.Execute(_source, pesos, Money.Of(10m, Currency.USD), 1000m, OperationId, Fingerprint, Now).Value;
 
         Assert.Equal(Money.Of(9990m, Currency.USD), _source.Balance);
         Assert.Equal(Money.Of(1010000m, Currency.ARS), pesos.Balance);
@@ -60,7 +62,7 @@ public class FundsTransferTests
     {
         var clp = new Account("ACC-CLP-1", Money.Of(0m, Currency.CLP));
 
-        var transaction = FundsTransfer.Execute(_source, clp, Money.Of(1m, Currency.USD), 950.7m, OperationId, Now).Value;
+        var transaction = FundsTransfer.Execute(_source, clp, Money.Of(1m, Currency.USD), 950.7m, OperationId, Fingerprint, Now).Value;
 
         Assert.Equal(Money.Of(950m, Currency.CLP), transaction.AmountCredited);
         Assert.Equal(Money.Of(950m, Currency.CLP), clp.Balance);
@@ -72,7 +74,7 @@ public class FundsTransferTests
         var dollars = Money.Of(100m, Currency.USD);
         var converted = Money.Of(100000m, Currency.ARS);
 
-        var transaction = FundsTransfer.Execute(_source, Pesos(), dollars, 1000m, OperationId, Now).Value;
+        var transaction = FundsTransfer.Execute(_source, Pesos(), dollars, 1000m, OperationId, Fingerprint, Now).Value;
 
         Assert.Equal(
             [
@@ -87,7 +89,7 @@ public class FundsTransferTests
     [Fact]
     public void Same_currency_transfer_records_no_fx_rate()
     {
-        var transaction = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.USD), null, OperationId, Now).Value;
+        var transaction = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.USD), null, OperationId, Fingerprint, Now).Value;
 
         Assert.Null(transaction.FxRate);
     }
@@ -95,7 +97,7 @@ public class FundsTransferTests
     [Fact]
     public void Fx_with_same_currency_is_rejected()
     {
-        var result = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.USD), 1m, OperationId, Now);
+        var result = FundsTransfer.Execute(_source, _target, Money.Of(100m, Currency.USD), 1m, OperationId, Fingerprint, Now);
 
         Assert.Equal("FX_NOT_ALLOWED", result.Error.Code);
         Assert.Equal(ErrorKind.Validation, result.Error.Kind);
@@ -107,7 +109,7 @@ public class FundsTransferTests
     {
         var pesos = Pesos();
 
-        var result = FundsTransfer.Execute(_source, pesos, Money.Of(100m, Currency.USD), null, OperationId, Now);
+        var result = FundsTransfer.Execute(_source, pesos, Money.Of(100m, Currency.USD), null, OperationId, Fingerprint, Now);
 
         Assert.Equal("FX_REQUIRED", result.Error.Code);
         Assert.Equal(ErrorKind.Validation, result.Error.Kind);
@@ -121,7 +123,7 @@ public class FundsTransferTests
         // USD 0.01 a 0.5 son 0.005 pesos chilenos: debitar sin acreditar nada sería perder la plata.
         var clp = new Account("ACC-CLP-1", Money.Of(0m, Currency.CLP));
 
-        var result = FundsTransfer.Execute(_source, clp, Money.Of(0.01m, Currency.USD), 0.5m, OperationId, Now);
+        var result = FundsTransfer.Execute(_source, clp, Money.Of(0.01m, Currency.USD), 0.5m, OperationId, Fingerprint, Now);
 
         Assert.Equal("AMOUNT_TOO_SMALL", result.Error.Code);
         AssertNothingMoved();
@@ -143,6 +145,7 @@ public class FundsTransferTests
             Money.Of(decimal.Parse(amount, CultureInfo.InvariantCulture), Currency.USD),
             decimal.Parse(fx, CultureInfo.InvariantCulture),
             OperationId,
+            Fingerprint,
             Now);
 
         Assert.Equal(code, result.Error.Code);
@@ -156,7 +159,7 @@ public class FundsTransferTests
     public void Non_positive_amount_never_moves_money(int amount)
     {
         Assert.Throws<ArgumentException>(
-            () => FundsTransfer.Execute(_source, _target, Money.Of(amount, Currency.USD), null, OperationId, Now));
+            () => FundsTransfer.Execute(_source, _target, Money.Of(amount, Currency.USD), null, OperationId, Fingerprint, Now));
 
         AssertNothingMoved();
     }
@@ -169,7 +172,7 @@ public class FundsTransferTests
         var source = Dollars("ACC-SOURCE", frozenSource);
         var target = Dollars("ACC-TARGET", frozenTarget);
 
-        var result = FundsTransfer.Execute(source, target, Money.Of(100m, Currency.USD), null, OperationId, Now);
+        var result = FundsTransfer.Execute(source, target, Money.Of(100m, Currency.USD), null, OperationId, Fingerprint, Now);
 
         Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
         Assert.Contains(frozenSource ? "ACC-SOURCE" : "ACC-TARGET", result.Error.Message, StringComparison.Ordinal);
@@ -181,7 +184,7 @@ public class FundsTransferTests
     public void Frozen_source_is_reported_before_frozen_target()
     {
         var result = FundsTransfer.Execute(
-            Dollars("ACC-SOURCE", frozen: true), Dollars("ACC-TARGET", frozen: true), Money.Of(100m, Currency.USD), null, OperationId, Now);
+            Dollars("ACC-SOURCE", frozen: true), Dollars("ACC-TARGET", frozen: true), Money.Of(100m, Currency.USD), null, OperationId, Fingerprint, Now);
 
         Assert.Contains("ACC-SOURCE", result.Error.Message, StringComparison.Ordinal);
     }
@@ -201,6 +204,7 @@ public class FundsTransferTests
             Money.Of(100m, Currency.FromCode(amountCurrency)),
             fx is null ? null : decimal.Parse(fx, CultureInfo.InvariantCulture),
             OperationId,
+            Fingerprint,
             Now);
 
         Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
@@ -209,7 +213,7 @@ public class FundsTransferTests
     [Fact]
     public void Exact_balance_can_be_transferred()
     {
-        var result = FundsTransfer.Execute(_target, _source, Money.Of(500m, Currency.USD), null, OperationId, Now);
+        var result = FundsTransfer.Execute(_target, _source, Money.Of(500m, Currency.USD), null, OperationId, Fingerprint, Now);
 
         Assert.True(result.IsSuccess);
         Assert.Equal(Money.Of(0m, Currency.USD), _target.Balance);
@@ -219,7 +223,7 @@ public class FundsTransferTests
     [Fact]
     public void Insufficient_funds_does_not_mutate()
     {
-        var result = FundsTransfer.Execute(_target, _source, Money.Of(500.01m, Currency.USD), null, OperationId, Now);
+        var result = FundsTransfer.Execute(_target, _source, Money.Of(500.01m, Currency.USD), null, OperationId, Fingerprint, Now);
 
         Assert.Equal("INSUFFICIENT_FUNDS", result.Error.Code);
         Assert.Equal(ErrorKind.Unprocessable, result.Error.Kind);
@@ -243,6 +247,7 @@ public class FundsTransferTests
             Money.Of(500.01m, Currency.FromCode(amountCurrency)),
             fx is null ? null : decimal.Parse(fx, CultureInfo.InvariantCulture),
             OperationId,
+            Fingerprint,
             Now);
 
         Assert.Equal(code, result.Error.Code);
@@ -256,7 +261,7 @@ public class FundsTransferTests
     public void Frozen_account_is_reported_before_insufficient_funds(bool frozenSource, bool frozenTarget)
     {
         var result = FundsTransfer.Execute(
-            Dollars("ACC-SOURCE", frozenSource), Dollars("ACC-TARGET", frozenTarget), Money.Of(10000m, Currency.USD), null, OperationId, Now);
+            Dollars("ACC-SOURCE", frozenSource), Dollars("ACC-TARGET", frozenTarget), Money.Of(10000m, Currency.USD), null, OperationId, Fingerprint, Now);
 
         Assert.Equal("ACCOUNT_FROZEN", result.Error.Code);
     }

@@ -5,10 +5,9 @@ using Treasury.Application.Abstractions;
 namespace Treasury.Application.Behaviors;
 
 /// <summary>
-/// Si otro pedido con el mismo <c>operationId</c> se guardó primero, repite el comando una vez. Va por fuera de la
-/// transacción porque PostgreSQL no permite seguir usando una que falló: el reintento abre otra.
+/// Si otro pedido con el mismo <c>operationId</c> se guardó primero, repite el comando una vez, y el handler encuentra
+/// esa operación. Va por fuera de la transacción para que el intento que chocó se descarte entero, con sus saldos.
 /// </summary>
-/// <remarks>Todavía nadie lanza <see cref="DuplicateOperationException"/>: falta el índice único por <c>operation_id</c>.</remarks>
 public sealed class DuplicateOperationRetryBehavior<TRequest, TResponse>(IUnitOfWork unitOfWork, ILoggerFactory loggerFactory)
     : IPipelineBehavior<TRequest, ValueTask<TResponse>>
     where TRequest : class, IRequest<TRequest, ValueTask<TResponse>>

@@ -10,7 +10,9 @@ namespace Treasury.Application.Behaviors;
 
 /// <summary>
 /// Deja un span y el log del resultado de cada caso de uso, para que ningún handler lo repita. Una transferencia tiene
-/// sus propios eventos y además registra el inicio. Un rechazo de negocio es Information.
+/// sus propios eventos y su contador, y además registra el inicio. Un rechazo de negocio es Information.
+/// Es el behavior más externo: cuando llega el resultado, la transacción ya se confirmó y el reintento por choque ya
+/// pasó. Por eso cada pedido cuenta una vez, con su resultado final, y uno cuyo commit falla no cuenta como completado.
 /// Una excepción solo marca el span como fallido y sigue su camino: la registra GlobalExceptionHandler, en la API.
 /// </summary>
 /// <remarks>
@@ -50,7 +52,8 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
         {
             var response = await NextPipeline.Handle(request, cancellationToken);
 
-            var outcome = response.IsSuccess ? "Completed" : response.Error.Code;
+            var isReplay = response is Result<TransferOutcome> { IsSuccess: true, Value.IsReplay: true };
+            var outcome = !response.IsSuccess ? response.Error.Code : isReplay ? "Replayed" : "Completed";
             activity?.SetTag(Telemetry.OutcomeTag, outcome);
 
             var elapsedMs = timeProvider.GetElapsedTime(startedAt).TotalMilliseconds;
@@ -58,13 +61,20 @@ public sealed class LoggingBehavior<TRequest, TResponse>(ILoggerFactory loggerFa
             {
                 _logger.RequestHandled(requestName, outcome, elapsedMs);
             }
-            else if (response.IsSuccess)
+            else if (!response.IsSuccess)
             {
-                _logger.TransferCompleted(elapsedMs);
+                _logger.TransferRejected(outcome, elapsedMs);
+                Telemetry.CountRejectedTransfer(outcome);
+            }
+            else if (isReplay)
+            {
+                _logger.TransferReplayed(elapsedMs);
+                Telemetry.CountReplayedTransfer();
             }
             else
             {
-                _logger.TransferRejected(outcome, elapsedMs);
+                _logger.TransferCompleted(elapsedMs);
+                Telemetry.CountCompletedTransfer();
             }
 
             return response;

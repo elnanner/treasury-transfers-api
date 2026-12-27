@@ -17,7 +17,26 @@ internal static class ApiDocumentation
         {
             options.AddSchemaTransformer(DescribeTransferRequest);
             options.AddSchemaTransformer(DescribeProperty);
+            options.AddOperationTransformer(DescribeReplay);
         });
+
+    private static Task DescribeReplay(OpenApiOperation operation, OpenApiOperationTransformerContext context, CancellationToken cancellationToken)
+    {
+        if (context.Description is { HttpMethod: "POST", RelativePath: "transfers" }
+            && operation.Responses?["200"] is OpenApiResponse replay)
+        {
+            replay.Headers = new Dictionary<string, IOpenApiHeader>
+            {
+                [TransfersController.ReplayedHeader] = new OpenApiHeader
+                {
+                    Description = "Always \"true\": this is the result of an earlier request.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String },
+                },
+            };
+        }
+
+        return Task.CompletedTask;
+    }
 
     private static Task DescribeProperty(OpenApiSchema schema, OpenApiSchemaTransformerContext context, CancellationToken cancellationToken)
     {

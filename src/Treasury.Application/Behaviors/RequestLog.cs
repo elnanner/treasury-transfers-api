@@ -19,6 +19,9 @@ internal static partial class RequestLog
     [LoggerMessage(1003, LogLevel.Information, "Transfer rejected with {Code} in {ElapsedMs:0.0} ms")]
     public static partial void TransferRejected(this ILogger logger, string code, double elapsedMs);
 
+    [LoggerMessage(1004, LogLevel.Information, "Transfer already recorded; returned the original in {ElapsedMs:0.0} ms")]
+    public static partial void TransferReplayed(this ILogger logger, double elapsedMs);
+
     [LoggerMessage(1006, LogLevel.Information, "Another request recorded the same operation first; retrying")]
     public static partial void DuplicateOperationRetried(this ILogger logger);
 }

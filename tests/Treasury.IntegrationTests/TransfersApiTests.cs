@@ -395,6 +395,8 @@ public sealed partial class TransfersApiTests : IAsyncLifetime
         Assert.Equal("INTERNAL_ERROR", (await response.Content.ReadFromJsonAsync<ErrorBody>())!.Code);
         Assert.Contains(_sql.Commands, sql => sql.Contains("INSERT INTO ledger_entries", StringComparison.Ordinal));
         await AssertNothingPersistedAsync();
+        // 1002 es "completada": sin commit no se registra.
+        Assert.DoesNotContain(_factory.LoggedEvents, e => e.EventId == 1002);
         var error = Assert.Single(_factory.LoggedEvents, e => e.Level >= LogLevel.Warning);
         Assert.Equal((LogLevel.Error, 1007), (error.Level, error.EventId));
     }

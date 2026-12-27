@@ -18,6 +18,7 @@ public sealed class LedgerTransaction
 
     private LedgerTransaction(
         Guid operationId,
+        string requestFingerprint,
         string sourceAccountId,
         string targetAccountId,
         Money amountDebited,
@@ -28,6 +29,7 @@ public sealed class LedgerTransaction
         // Versión 7: empieza con la fecha, así las filas nuevas van al final del índice.
         Id = Guid.CreateVersion7(createdAt);
         OperationId = operationId;
+        RequestFingerprint = requestFingerprint;
         Status = TransactionStatus.Completed;
         SourceAccountId = sourceAccountId;
         TargetAccountId = targetAccountId;
@@ -42,6 +44,7 @@ public sealed class LedgerTransaction
     /// <summary>Lo usa EF Core.</summary>
     private LedgerTransaction()
     {
+        RequestFingerprint = null!;
         SourceAccountId = null!;
         TargetAccountId = null!;
         SourceCurrency = null!;
@@ -51,6 +54,9 @@ public sealed class LedgerTransaction
     public Guid Id { get; private set; }
 
     public Guid OperationId { get; private set; }
+
+    /// <summary>Resumen del pedido original. Distingue un reintento de otro pedido que reutiliza el <see cref="OperationId"/>.</summary>
+    public string RequestFingerprint { get; private set; }
 
     public TransactionStatus Status { get; private set; }
 
@@ -73,6 +79,7 @@ public sealed class LedgerTransaction
     /// <exception cref="LedgerImbalanceException">Los asientos no cierran. Es un bug propio, no un error del cliente.</exception>
     public static LedgerTransaction Create(
         Guid operationId,
+        string requestFingerprint,
         string sourceAccountId,
         string targetAccountId,
         Money amountDebited,
@@ -96,7 +103,7 @@ public sealed class LedgerTransaction
         RequireEntry(targetAccountId, EntryDirection.Credit, amountCredited);
 
         var transaction = new LedgerTransaction(
-            operationId, sourceAccountId, targetAccountId, amountDebited, amountCredited, fxRate, createdAt);
+            operationId, requestFingerprint, sourceAccountId, targetAccountId, amountDebited, amountCredited, fxRate, createdAt);
         transaction._entries.AddRange(entries);
         return transaction;
 

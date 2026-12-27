@@ -14,15 +14,14 @@ Una transferencia escribe dos saldos, una cabecera y dos asientos. Si el proceso
 
 El orden, de afuera hacia adentro:
 
-1. **`LoggingBehavior`** registra el inicio y el resultado final, también si hubo un reintento.
+1. **`LoggingBehavior`** registra el inicio y cuenta el resultado final. Como es el más externo, una transferencia figura como completada solo después del commit, y un pedido que se reintentó cuenta una vez.
 2. **`ValidationBehavior`** rechaza un pedido mal formado sin abrir una transacción.
-3. **`DuplicateOperationRetryBehavior`** repite el comando una vez si otro pedido registró primero la misma operación. Está fuera de la transacción porque PostgreSQL no permite seguir usando una que falló.
+3. **`DuplicateOperationRetryBehavior`** repite el comando una vez si otro pedido registró primero la misma operación ([ADR-019](ADR-019-idempotencia.md)). Está fuera de la transacción para que el intento que chocó se descarte entero.
 4. **`TransactionBehavior`** envuelve al handler.
 
 El handler no abre la transacción ni llama a `SaveChanges`. Las consultas no abren transacción.
 
 ### Qué falta
-- **Idempotencia ([HU-07](../../specs/HU-07.md)):** todavía no hay un índice único por `operation_id`, así que el reintento está conectado pero nada lo activa. Se prueba con una falla simulada.
 - **Concurrencia ([HU-09](../../specs/HU-09.md)):** todavía no se bloquean las filas. Dos transferencias simultáneas pueden leer el mismo saldo y una pisa a la otra. `SELECT … FOR UPDATE` necesita una transacción abierta antes de leer, y este orden ya la garantiza.
 
 ## Alternativas

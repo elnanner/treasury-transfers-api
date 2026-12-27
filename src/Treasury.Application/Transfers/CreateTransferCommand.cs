@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using DispatchR.Abstractions.Send;
 using Treasury.Application.Abstractions;
 using Treasury.Domain;
@@ -48,8 +51,23 @@ public sealed record CreateTransferCommand(
             ? Errors.InvalidFx(FxLimit)
             : Result.Success;
     }
+
+    /// <summary>
+    /// SHA-256 de lo que se pidió. Dos pedidos con el mismo <see cref="OperationId"/> son el mismo solo si coincide. Los
+    /// números van sin ceros finales, así <c>100</c> y <c>100.00</c> dan igual. No cambiar la fórmula sin migrar las
+    /// huellas guardadas: la migración <c>AddIdempotency</c> la repite en SQL.
+    /// </summary>
+    public string Fingerprint()
+    {
+        var request = string.Join('|', SourceAccountId, TargetAccountId, Normalize(Amount), Currency, Fx is { } fx ? Normalize(fx) : "");
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(request)));
+
+        // Hasta 6 decimales: ni un monto ni un fx válidos tienen más.
+        static string Normalize(decimal value) => value.ToString("0.######", CultureInfo.InvariantCulture);
+    }
 }
 
 /// <param name="Transaction">La transacción registrada en el ledger.</param>
-/// <param name="IsReplay">La operación ya se había ejecutado y esta vez no movió dinero. Por ahora siempre es <c>false</c>.</param>
+/// <param name="IsReplay">La operación ya se había ejecutado y esta vez no movió dinero.</param>
 public sealed record TransferOutcome(LedgerTransaction Transaction, bool IsReplay);

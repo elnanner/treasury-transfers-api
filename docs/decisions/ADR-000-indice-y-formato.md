@@ -24,3 +24,4 @@ El índice crece con cada decisión: cada ADR se agrega a esta tabla en el mismo
 | [ADR-016](ADR-016-rechazar-la-entrada-invalida.md) | La entrada inválida se rechaza antes de tocar la base |
 | [ADR-017](ADR-017-saldo-suficiente.md) | El saldo se revisa al final y la base no admite negativos |
 | [ADR-018](ADR-018-contrato-de-errores.md) | Un solo cuerpo de error y el `code` como contrato |
+| [ADR-019](ADR-019-idempotencia.md) | Idempotencia con huella e índice único |

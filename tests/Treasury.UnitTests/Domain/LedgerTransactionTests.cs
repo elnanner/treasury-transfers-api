@@ -63,5 +63,5 @@ public class LedgerTransactionTests
     private static LedgerEntry Credit(string account, Money amount) => new(account, EntryDirection.Credit, amount, Now);
 
     private static LedgerTransaction Create(Money debited, Money credited, params LedgerEntry[] entries) =>
-        LedgerTransaction.Create(Guid.NewGuid(), "A", "B", debited, credited, fxRate: null, Now, entries);
+        LedgerTransaction.Create(Guid.NewGuid(), "fingerprint", "A", "B", debited, credited, fxRate: null, Now, entries);
 }

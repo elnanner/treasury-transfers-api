@@ -27,7 +27,10 @@ public sealed class TransferPipelineTests : IDisposable
         new Account("ACC-USD-2", Money.Of(500m, Currency.USD)));
 
     private readonly ServiceProvider _provider;
+    private readonly List<LedgerTransaction> _committed = [];
+    private readonly TransferCounter _counter = new();
     private Action? _onSave;
+    private Action? _onCommit;
 
     public TransferPipelineTests()
     {
@@ -35,12 +38,16 @@ public sealed class TransferPipelineTests : IDisposable
         services.AddLogging(logging => logging.AddProvider(_logs));
         services.AddTreasury(new ConfigurationBuilder().Build());
         services.AddScoped<IAccountRepository>(_ => _accounts);
-        services.AddScoped<ILedgerRepository>(_ => new FakeLedgerRepository(_steps));
-        services.AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork(_steps, () => _onSave?.Invoke()));
+        services.AddScoped<ILedgerRepository>(_ => new FakeLedgerRepository(_steps, _committed));
+        services.AddScoped<IUnitOfWork>(_ => new FakeUnitOfWork(_steps, () => _onSave?.Invoke(), () => _onCommit?.Invoke()));
         _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
     }
 
-    public void Dispose() => _provider.Dispose();
+    public void Dispose()
+    {
+        _counter.Dispose();
+        _provider.Dispose();
+    }
 
     [Fact]
     public async Task Behaviors_run_in_configured_order_for_commands_and_skip_transaction_for_queries()
@@ -50,6 +57,7 @@ public sealed class TransferPipelineTests : IDisposable
         // La transacción envuelve al handler: se abre antes de que toque el ledger y se confirma después.
         Assert.Equal(["begin", "ledger", "save", "commit"], _steps);
         Assert.Equal([1001, 1002], LoggedEvents());
+        Assert.Equal(["1 outcome=completed"], _counter.Outcomes);
 
         _steps.Clear();
         using var scope = _provider.CreateScope();
@@ -152,6 +160,7 @@ public sealed class TransferPipelineTests : IDisposable
         var rejected = Assert.Single(_logs.Entries, e => e.EventId.Id == 1003);
         Assert.Equal(LogLevel.Information, rejected.Level);
         Assert.Contains("CURRENCY_MISMATCH", rejected.Message, StringComparison.Ordinal);
+        Assert.Equal(["1 outcome=rejected code=CURRENCY_MISMATCH"], _counter.Outcomes);
     }
 
     [Fact]
@@ -164,24 +173,56 @@ public sealed class TransferPipelineTests : IDisposable
         Assert.Equal(["begin", "ledger", "save", "rollback"], _steps);
         // El pipeline no la registra: lo hace GlobalExceptionHandler, una sola vez.
         Assert.Equal([1001], LoggedEvents());
+        Assert.Empty(_counter.Outcomes);
     }
 
     [Fact]
-    public async Task Duplicate_operation_is_retried_once_in_a_new_transaction()
+    public async Task When_the_commit_fails_the_transfer_is_not_counted_nor_logged_as_completed()
     {
-        var saves = 0;
+        _onCommit = () => throw new TimeoutException("commit failed");
+
+        await Assert.ThrowsAsync<TimeoutException>(() => SendAsync());
+
+        Assert.Equal(["begin", "ledger", "save", "rollback"], _steps);
+        Assert.Equal([1001], LoggedEvents());
+        Assert.Empty(_counter.Outcomes);
+    }
+
+    [Fact]
+    public async Task Replay_adds_nothing_to_the_ledger_and_is_counted_as_replayed()
+    {
+        _committed.Add((await SendAsync()).Value.Transaction);
+        _steps.Clear();
+
+        Assert.True((await SendAsync()).Value.IsReplay);
+
+        Assert.DoesNotContain("ledger", _steps);
+        Assert.Equal([1001, 1002, 1001, 1004], LoggedEvents());
+        Assert.Equal(["1 outcome=completed", "1 outcome=replayed"], _counter.Outcomes);
+    }
+
+    [Fact]
+    public async Task Duplicate_operation_is_retried_once_in_a_new_transaction_and_counts_only_as_replayed()
+    {
+        var winner = (await SendAsync()).Value.Transaction;
+        Clear();
+        // La otra copia confirma justo antes de que esta guarde: el índice único rechaza a esta.
         _onSave = () =>
         {
-            if (++saves == 1)
+            if (_committed.Count == 0)
             {
+                _committed.Add(winner);
                 throw new DuplicateOperationException(OperationId);
             }
         };
 
-        Assert.True((await SendAsync()).IsSuccess);
+        var result = await SendAsync();
 
-        Assert.Equal(["begin", "ledger", "save", "rollback", "clear", "begin", "ledger", "save", "commit"], _steps);
-        Assert.Equal([1001, 1006, 1002], LoggedEvents());
+        Assert.True(result.Value.IsReplay);
+        Assert.Same(winner, result.Value.Transaction);
+        Assert.Equal(["begin", "ledger", "save", "rollback", "clear", "begin", "save", "commit"], _steps);
+        Assert.Equal([1001, 1006, 1004], LoggedEvents());
+        Assert.Equal(["1 outcome=replayed"], _counter.Outcomes);
     }
 
     [Fact]
@@ -193,6 +234,7 @@ public sealed class TransferPipelineTests : IDisposable
 
         Assert.Equal(2, _steps.Count(step => step == "begin"));
         Assert.DoesNotContain("commit", _steps);
+        Assert.Empty(_counter.Outcomes);
     }
 
     [Fact]
@@ -220,6 +262,13 @@ public sealed class TransferPipelineTests : IDisposable
         Assert.Equal(ErrorKind.Validation, result.Error.Kind);
         Assert.Empty(_steps);
         Assert.Equal(0, _accounts.Queries);
+    }
+
+    private void Clear()
+    {
+        _steps.Clear();
+        _logs.Entries.Clear();
+        _counter.Clear();
     }
 
     private int[] LoggedEvents() => [.. _logs.Entries.Select(e => e.EventId.Id).Where(id => id is >= 1000 and < 1100)];

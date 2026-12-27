@@ -8,13 +8,20 @@ internal sealed class FakeAccountRepository(params Account[] accounts) : IAccoun
     /// <summary>Permite comprobar que un pedido mal formado no llega a la base.</summary>
     public int Queries { get; private set; }
 
+    /// <summary>Corre justo antes de la primera lectura: permite que otro pedido confirme en ese momento exacto.</summary>
+    public Action? BeforeFirstQuery { get; set; }
+
     public Task<Account?> FindReadOnlyAsync(string id, CancellationToken cancellationToken) => FindAsync(id);
 
     public Task<Account?> FindForUpdateAsync(string id, CancellationToken cancellationToken) => FindAsync(id);
 
     private Task<Account?> FindAsync(string id)
     {
-        Queries++;
+        if (Queries++ == 0)
+        {
+            BeforeFirstQuery?.Invoke();
+        }
+
         return Task.FromResult(accounts.SingleOrDefault(a => a.Id == id && a.Kind == AccountKind.Customer));
     }
 }

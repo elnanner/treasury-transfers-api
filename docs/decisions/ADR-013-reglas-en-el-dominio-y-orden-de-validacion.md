@@ -9,8 +9,9 @@ Cada regla se escribe una vez, en el lugar que tiene los datos para decidirla:
 | Orden | Qué se revisa | Dónde | HTTP |
 |---|---|---|---|
 | 1 | La forma del pedido | `CreateTransferCommand.Validate`, sin consultar la base | 400 |
-| 2 | Que existan la cuenta origen y la destino | Handler | 404 |
-| 3 | Las reglas de negocio | `Account` y `FundsTransfer` | 422, o 400 si sobra o falta el `fx` |
+| 2 | Que la operación no esté ya registrada | Handler ([ADR-019](ADR-019-idempotencia.md)) | 200 si es un reintento |
+| 3 | Que existan la cuenta origen y la destino | Handler | 404 |
+| 4 | Las reglas de negocio | `Account` y `FundsTransfer` | 422, o 400 si sobra o falta el `fx` |
 
 - `Account.CanDebit` y `CanCredit` definen cuándo una cuenta puede operar (estado y moneda), y `CanAfford`, si le alcanza el saldo. Los usan `Debit` y `Credit`, y también `FundsTransfer`.
 - El estado se define una sola vez, en `Account`: `CanDebit` y `CanCredit` rechazan una cuenta congelada con `ACCOUNT_FROZEN`. Ni el handler ni `FundsTransfer` lo consultan por su cuenta.
@@ -20,7 +21,7 @@ Cada regla se escribe una vez, en el lugar que tiene los datos para decidirla:
 - `FundsTransfer` coordina las dos cuentas: **primero comprueba todo y crea la transacción del ledger, después cambia los saldos**. Un rechazo no deja un débito sin su crédito, ni siquiera en memoria.
 - El handler busca, llama al dominio y agrega el resultado al ledger. No revisa moneda, estado ni saldo.
 
-El orden es parte del contrato: ante varios problemas, el cliente recibe siempre el mismo código. La idempotencia irá entre 1 y 2 ([HU-07](../../specs/HU-07.md)).
+El orden es parte del contrato: ante varios problemas, el cliente recibe siempre el mismo código.
 
 ## Alternativas
 - **Reglas en el handler:** todo a la vista en un archivo, pero cada caso de uso tiene que repetirlas.

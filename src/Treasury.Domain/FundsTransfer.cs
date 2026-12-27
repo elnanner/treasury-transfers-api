@@ -9,9 +9,10 @@ public static class FundsTransfer
     /// <param name="amount">Monto a debitar, en la moneda de la cuenta origen.</param>
     /// <param name="fxRate">Unidades de destino por 1 de origen. Obligatorio entre monedas distintas y prohibido si son iguales.</param>
     /// <param name="operationId">Identificador de la operación que pidió el cliente.</param>
+    /// <param name="requestFingerprint">Resumen del pedido, para reconocer un reintento.</param>
     /// <param name="createdAt">Fecha de la transacción y de sus asientos.</param>
     public static Result<LedgerTransaction> Execute(
-        Account source, Account target, Money amount, decimal? fxRate, Guid operationId, DateTimeOffset createdAt)
+        Account source, Account target, Money amount, decimal? fxRate, Guid operationId, string requestFingerprint, DateTimeOffset createdAt)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(target);
@@ -74,6 +75,7 @@ public static class FundsTransfer
 
         var transaction = LedgerTransaction.Create(
             operationId,
+            requestFingerprint,
             source.Id,
             target.Id,
             amountDebited: amount,
